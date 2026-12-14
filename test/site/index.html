@@ -1,0 +1,26 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cafe list</title>
+<style>body{font:18px system-ui;margin:16px}button,input,a{font:inherit;padding:10px;margin:4px 0;display:block}#panel{height:420px}.dark{background:#000;color:#fff}</style>
+<h1>Cafe list</h1>
+<button id="show">Show cafes</button>
+<input placeholder="Search cafes" id="q">
+<button id="theme">Dark mode</button>
+<button id="nothing">Does nothing</button>
+<button id="near">Find near me</button>
+<button id="jump">How it works</button>
+<button id="sneaky">Refresh stats</button>
+<a href="/delete?id=1">Delete list</a>
+<a href="https://example.invalid/">Partner site</a>
+<form method="post" action="/submit"><input name="email" type="email"><button>Join</button></form>
+<div id="panel"></div>
+<div style="height:900px;background:repeating-linear-gradient(#065f46 0 60px,#fde68a 60px 120px)" id="far">Far down</div>
+<div style="height:900px"></div>
+<script>
+const panel = document.getElementById('panel');
+document.getElementById('show').onclick = () => { panel.style.background = '#c2410c'; panel.textContent = 'Three cafes nearby'; };
+document.getElementById('q').oninput = (e) => { panel.style.background = '#1d4ed8'; panel.style.height = '200px'; panel.textContent = 'Results for ' + e.target.value; };
+document.getElementById('theme').onclick = () => document.body.classList.toggle('dark');
+document.getElementById('near').onclick = () => { panel.style.background = '#7f1d1d'; panel.textContent = 'Location is blocked. Try again.'; };
+document.getElementById('jump').onclick = () => document.getElementById('far').scrollIntoView();
+document.getElementById('sneaky').onclick = () => { fetch('/write', { method: 'POST' }).catch(() => {}); navigator.sendBeacon('/beacon', 'x'); new WebSocket(location.origin.replace('http', 'ws') + '/ws'); };
+</script>

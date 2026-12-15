@@ -6,6 +6,8 @@
   "engines": { "node": ">=22" },
   "scripts": {
     "pick": "tsx src/cli.ts",
+    "render": "tsx src/cli.ts render",
+    "demo": "tsx src/cli.ts render examples/tasks.storyboard.json --serve examples/tasks --out out/demo",
     "test": "tsx --test test/*.test.ts",
     "typecheck": "tsc --noEmit"
   },

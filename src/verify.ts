@@ -1,0 +1,39 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { H, HOOK_SECONDS, END_SECONDS, SCREEN, W } from './editor.ts';
+import { SCENE_SECONDS, SCENES } from './storyboard.ts';
+
+const run = promisify(execFile);
+/** The phone screen without its rounded corners, which are always black. */
+const INSIDE = `crop=${SCREEN.w - 160}:${SCREEN.h - 200}:${SCREEN.x + 80}:${SCREEN.y + 100}`;
+export const TOTAL_SECONDS = HOOK_SECONDS + SCENES * SCENE_SECONDS + END_SECONDS;
+
+/** Refuses to hand over a video that is the wrong size, the wrong length, or has a blank phone screen. */
+export async function verify(file: string): Promise<string[]> {
+  const probe = JSON.parse((await run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height,codec_name,pix_fmt:format=duration', '-of', 'json', file])).stdout);
+  const s = probe.streams[0];
+  const seconds = Number(probe.format.duration);
+  if (s.width !== W || s.height !== H) throw new Error(`The video is ${s.width}x${s.height}, not ${W}x${H}.`);
+  if (Math.abs(seconds - TOTAL_SECONDS) > 0.3) throw new Error(`The video is ${seconds.toFixed(1)}s long, not ${TOTAL_SECONDS}s.`);
+  if (s.codec_name !== 'h264' || s.pix_fmt !== 'yuv420p') throw new Error('The video is not plain H.264, so some apps would refuse it.');
+  const notes: string[] = [`${W}x${H}, ${seconds.toFixed(1)}s, h264`];
+  for (let n = 0; n < SCENES; n++) {
+    const t = HOOK_SECONDS + n * SCENE_SECONDS + 3;
+    const { stderr, stdout } = await run('ffmpeg', ['-hide_banner', '-v', 'error', '-ss', String(t), '-i', file, '-frames:v', '1',
+      '-vf', `${INSIDE},signalstats,metadata=print:file=-`, '-f', 'null', '-']);
+    const text = stdout + stderr;
+    const low = Number(/YMIN=(\d+)/.exec(text)?.[1]);
+    const high = Number(/YMAX=(\d+)/.exec(text)?.[1]);
+    if (!(high - low > 25)) throw new Error(`Scene ${n + 1} looks blank at ${t}s. Not delivering it.`);
+    // The screen has to move: compare the start and the end of the scene.
+    const crop = INSIDE;
+    const first = HOOK_SECONDS + n * SCENE_SECONDS + 0.3;
+    const last = HOOK_SECONDS + n * SCENE_SECONDS + 4.6;
+    const moved = await run('ffmpeg', ['-hide_banner', '-v', 'error', '-ss', String(first), '-i', file, '-ss', String(last), '-i', file, '-frames:v', '1',
+      '-filter_complex', `[0:v]${crop}[a];[1:v]${crop}[b];[a][b]blend=all_mode=difference,signalstats,metadata=print:file=-`, '-f', 'null', '-']);
+    const change = Number(/YAVG=([\d.]+)/.exec(moved.stdout + moved.stderr)?.[1]);
+    if (!(change > 0.15)) throw new Error(`Nothing changes on the phone screen in scene ${n + 1}. Not delivering it.`);
+    notes.push(`scene ${n + 1}: content ok, the screen changes (${change.toFixed(2)})`);
+  }
+  return notes;
+}

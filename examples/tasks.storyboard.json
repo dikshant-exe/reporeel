@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "url": "http://127.0.0.1:4173/",
+  "hook": { "title": "Pocket Tasks", "subtitle": "A tiny task list, recorded by RepoReel" },
+  "scenes": [
+    {
+      "caption": "Filter to what matters today",
+      "why": "Hand-written for milestone 1.",
+      "steps": [{ "do": "tap", "target": "button[data-f=later]" }, { "do": "wait", "ms": 800 }, { "do": "tap", "target": "button[data-f=today]" }]
+    },
+    {
+      "caption": "Add a task in seconds",
+      "steps": [{ "do": "type", "target": "#new", "text": "Book flights" }, { "do": "tap", "target": "#add" }]
+    },
+    {
+      "caption": "Tick it off, watch progress move",
+      "steps": [{ "do": "tap", "target": "li:nth-child(1) input" }, { "do": "wait", "ms": 600 }, { "do": "tap", "target": "li:nth-child(3) input" }]
+    }
+  ],
+  "end": { "text": "Try RepoReel", "link": "github.com/dikshant-exe/reporeel" },
+  "postCaption": "Pocket Tasks, a tiny demo app, recorded with RepoReel from nothing but a link. #webdev #buildinpublic",
+  "accent": "#6d4aff"
+}

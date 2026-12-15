@@ -29,9 +29,21 @@ Rendered the demo several times and looked at frames around every tap. Then an i
 `test/hostile.test.ts`: redirect to another site, empty `aria-label` hiding a delete button, typed Enter
 submitting a form, typing into password fields, and a stale video surviving a failed run.
 
+## Real-site picking test (GitHub Actions, 15 December 2026): NOT passing yet
+| Site | Result |
+|---|---|
+| todomvc.com | 1 control found, 0 moments. The app adds items with Enter, and the scout never presses Enter. |
+| excalidraw.com | 3 picks, weak: "Live collaboration" dialog, "Library", "Rectangle" (5% change). Real moments (drawing) are drags on a canvas. |
+| squoosh.app | 3 picks, all sample images (about 80% change each). Plausible but all the same kind of moment. |
+| monkeytype.com | 0 tried, 266 blocked requests. Typing is the product and the scout never types into the page. |
+| svgomg | "Demo" is good. "Open SVG" opens a file chooser and must be excluded. Only 2 moments. |
+Pass needed 3 of 5 sites with 2 of the top 3 picks right. Today: roughly 1 of 5 (squoosh, arguably).
+This is the main risk for milestone 3. Likely fixes: type sample text into inputs and press Enter
+only where there is no form; skip file inputs and their labels; allow a canvas drag; fall back to a
+scroll scene when fewer than 3 real moments exist; say so plainly when a site cannot make a reel.
+
 ## Not verified
-- No public site has been tried (the sandbox cannot reach them). Run Actions, Picking test.
-- The GitHub Actions CI result has not been read.
+- Video quality on a slow runner: no render has been run on GitHub yet.
 - Frame rate is about 25 pictures a second from the browser, not a locked 30; ffmpeg fills the gaps.
   Watch for choppy motion on slow runners.
 - The layout was only judged on the demo app.

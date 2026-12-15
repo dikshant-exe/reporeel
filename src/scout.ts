@@ -1,0 +1,239 @@
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { isError, type Kind, type Trial } from './director.ts';
+import { guard, isRisky } from './safety.ts';
+
+const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
+
+// tsx wraps named functions in __name(), which does not exist inside the page.
+const SHIM = { content: 'globalThis.__name = (f) => f;' };
+
+interface Candidate {
+  selector: string;
+  kind: Kind;
+  label: string;
+  /** Text typed into an input, taken from the page itself. */
+  sample?: string;
+  href?: string;
+  /** Controls sharing a parent are variations of one feature. */
+  group: string;
+}
+
+export interface Scouted {
+  title: string;
+  headings: string[];
+  found: number;
+  skippedAsRisky: string[];
+  blocked: string[];
+  failed: string[];
+  trials: Trial[];
+}
+
+async function open(browser: Browser, url: string): Promise<{ context: BrowserContext; page: Page; blocked: string[] }> {
+  const context = await browser.newContext({ ...PHONE, serviceWorkers: 'block', acceptDownloads: false });
+  const blocked = await guard(context, new URL(url).origin);
+  await context.addInitScript(SHIM);
+  const page = await context.newPage();
+  page.on('dialog', (d) => void d.dismiss().catch(() => {}));
+  context.on('page', (p) => { if (p !== page) void p.close().catch(() => {}); });
+  const response = await page.goto(url, { waitUntil: 'load', timeout: 30_000 });
+  if (response && !response.ok()) throw new Error(`The site answered ${response.status()} for ${url}.`);
+  await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});
+  await hideOverlays(page);
+  await page.waitForTimeout(400);
+  return { context, page, blocked };
+}
+
+/** Cookie banners are hidden, never clicked: clicking "accept" is consenting. */
+async function hideOverlays(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    for (const el of document.querySelectorAll<HTMLElement>('body *')) {
+      const position = getComputedStyle(el).position;
+      if ((position === 'fixed' || position === 'sticky') && /cookie|consent|gdpr/i.test(el.innerText ?? '')) {
+        el.style.setProperty('display', 'none', 'important');
+      }
+    }
+  });
+}
+
+/** Tags every usable control and describes it. Runs inside the page. */
+function collect(page: Page): Promise<{ candidates: Candidate[]; headings: string[]; title: string }> {
+  return page.evaluate(() => {
+    const clean = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    const headings = [...document.querySelectorAll<HTMLElement>('h1, h2, h3')].map((h) => clean(h.innerText)).filter(Boolean);
+    const query = 'button, summary, select, a[href], [role=button], [role=tab], [role=switch], input, textarea';
+    const candidates: Candidate[] = [];
+    let i = 0;
+    const groups = new Map<string, number>();
+    const parents = new Map<Element | null, number>();
+    for (const el of document.querySelectorAll<HTMLElement>(query)) {
+      const box = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      const input = el as HTMLInputElement;
+      if (box.width < 8 || box.height < 8 || style.visibility === 'hidden' || input.disabled) continue;
+      if (box.right <= 0 || box.left >= innerWidth || box.top + scrollY > innerHeight * 3) continue;
+      const tag = el.tagName.toLowerCase();
+      const type = (el.getAttribute('type') ?? '').toLowerCase();
+      // Anything that submits a form is off limits.
+      if (el.closest('form') && ((tag === 'button' && (type === '' || type === 'submit')) || type === 'submit' || type === 'image')) continue;
+
+      let kind: Kind = 'button';
+      let sample: string | undefined;
+      let href: string | undefined;
+      const role = el.getAttribute('role');
+      if (tag === 'a') {
+        const url = new URL((el as HTMLAnchorElement).href, location.href);
+        if (url.origin !== location.origin || el.hasAttribute('download')) continue;
+        if (url.pathname === location.pathname && url.search === location.search && !url.hash) continue;
+        kind = 'link';
+        href = url.pathname + url.search;
+      } else if (tag === 'select') {
+        kind = 'select';
+      } else if (tag === 'textarea' || (tag === 'input' && ['', 'text', 'search'].includes(type))) {
+        kind = 'input';
+        sample = headings[0]?.split(' ')[0] || 'Hello';
+      } else if (tag === 'input') {
+        if (type === 'checkbox' || type === 'radio') kind = 'toggle';
+        else if (type !== 'button') continue;
+      } else if (role === 'tab') {
+        kind = 'tab';
+      } else if (role === 'switch') {
+        kind = 'toggle';
+      }
+
+      const label = clean(el.getAttribute('aria-label')) || clean(el.innerText) || clean(input.labels?.[0]?.innerText)
+        || clean(el.getAttribute('placeholder')) || clean(el.getAttribute('title')) || clean(input.value);
+      if (!label) continue;
+      // Alike means same parent, tag and classes: a row of chips, not everything in one box.
+      if (!parents.has(el.parentElement)) parents.set(el.parentElement, parents.size);
+      const family = `${parents.get(el.parentElement)} ${tag} ${el.classList[0] ?? ''}`; // first class only: "active" must not split a row
+      if (!groups.has(family)) groups.set(family, groups.size);
+      el.setAttribute('data-reporeel', String(i));
+      candidates.push({ selector: `[data-reporeel="${i}"]`, kind, label, sample, href, group: String(groups.get(family)) });
+      i++;
+    }
+    return { candidates, headings, title: document.title };
+  });
+}
+
+/** Lines of text currently on screen, including toasts. */
+function onScreen(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const out: string[] = [];
+    while (walker.nextNode()) {
+      const el = walker.currentNode.parentElement;
+      const text = (walker.currentNode.textContent ?? '').replace(/\s+/g, ' ').trim();
+      if (!el || !text || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+      const box = el.getBoundingClientRect();
+      if (box.bottom > 0 && box.top < innerHeight && box.width > 0) out.push(text.slice(0, 200));
+    }
+    return out;
+  });
+}
+
+async function act(page: Page, c: Candidate): Promise<void> {
+  const target = page.locator(c.selector);
+  if (c.kind === 'input') {
+    await target.fill(c.sample ?? 'Hello', { timeout: 3000 }); // typed, never submitted
+  } else if (c.kind === 'select') {
+    const value = await target.evaluate((s: HTMLSelectElement) => [...s.options].find((o) => !o.selected && !o.disabled)?.value);
+    if (value !== undefined) await target.selectOption(value, { timeout: 3000 });
+  } else {
+    await target.tap({ timeout: 3000 });
+  }
+  await page.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => {});
+  await page.waitForTimeout(700);
+}
+
+const GRID = { w: 78, h: 169 };
+
+/** Compares screenshots on a canvas, so no image library is needed. */
+async function greys(lab: Page, png: Buffer): Promise<number[]> {
+  return lab.evaluate(async ({ data, w, h }) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${data}`;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const g = canvas.getContext('2d')!;
+    g.drawImage(image, 0, 0, w, h);
+    const px = g.getImageData(0, 0, w, h).data;
+    return Array.from({ length: w * h }, (_, i) => Math.round((px[i * 4]! + px[i * 4 + 1]! + px[i * 4 + 2]!) / 3));
+  }, { data: png.toString('base64'), ...GRID });
+}
+
+const differs = (a: number, b: number) => Math.abs(a - b) > 24;
+
+export async function scout(url: string, outDir: string, limit = 20): Promise<Scouted> {
+  await mkdir(outDir, { recursive: true });
+  const browser = await chromium.launch();
+  try {
+    const labContext = await browser.newContext();
+    await labContext.addInitScript(SHIM);
+    const lab = await labContext.newPage();
+    await lab.goto('about:blank');
+    const first = await open(browser, url);
+    const { candidates, headings, title } = await collect(first.page);
+    const shot = await first.page.screenshot({ path: join(outDir, 'start.png') });
+    const startGreys = await greys(lab, shot);
+    if (new Set(startGreys).size < 3) throw new Error(`${url} rendered a blank screen.`);
+    await first.context.close();
+
+    const skippedAsRisky = candidates.filter((c) => isRisky(`${c.label} ${c.href ?? ''}`)).map((c) => c.label);
+    const seen = new Set<string>();
+    const safe = candidates.filter((c) => {
+      const key = `${c.kind}:${c.label}`;
+      if (isRisky(`${c.label} ${c.href ?? ''}`) || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    // Controls before links, so the limit does not get used up by navigation.
+    safe.sort((a, b) => Number(a.kind === 'link') - Number(b.kind === 'link'));
+
+    const trials: Trial[] = [];
+    const failed: string[] = [];
+    const blocked = [...first.blocked];
+    for (const [n, candidate] of safe.slice(0, limit).entries()) {
+      // A fresh load each time, so one tap cannot affect the next.
+      let session: Awaited<ReturnType<typeof open>> | undefined;
+      try {
+        session = await open(browser, url);
+        const { page } = session;
+        const now = (await collect(page)).candidates.find((c) => c.kind === candidate.kind && c.label === candidate.label);
+        if (!now) throw new Error('not there on a second load');
+        await page.locator(now.selector).scrollIntoViewIfNeeded({ timeout: 3000 });
+        const beforeShot = await page.screenshot();
+        const a = await greys(lab, beforeShot);
+        await page.waitForTimeout(700);
+        const idle = await greys(lab, await page.screenshot()); // what moves by itself
+        const textBefore = new Set(await onScreen(page));
+        const scrollBefore = await page.evaluate(() => scrollY);
+        await act(page, now);
+        const error = (await onScreen(page)).find((line) => !textBefore.has(line) && isError(line));
+        const before = `${n}-before.png`;
+        const after = `${n}-after.png`;
+        await writeFile(join(outDir, before), beforeShot);
+        const b = await greys(lab, await page.screenshot({ path: join(outDir, after) }));
+        // Scrolling is not a change: compare both screens at the same scroll position.
+        if (now.kind !== 'link') await page.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), scrollBefore);
+        const level = await greys(lab, await page.screenshot());
+        const changed = a.filter((v, i) => !differs(v, idle[i]!) && differs(v, level[i]!)).length / a.length;
+        const blank = new Set(b).size < 3;
+        trials.push({ id: String(n), kind: candidate.kind, label: candidate.label, changed: blank ? 0 : changed, print: b, before, after, error, group: candidate.group });
+      } catch (problem) {
+        failed.push(`${candidate.label}: ${(problem as Error).message.split('\n')[0]}`);
+      } finally {
+        if (session) {
+          blocked.push(...session.blocked);
+          await session.context.close();
+        }
+      }
+    }
+    return { title, headings, found: candidates.length, skippedAsRisky, blocked, failed, trials };
+  } finally {
+    await browser.close();
+  }
+}

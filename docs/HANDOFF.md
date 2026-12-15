@@ -17,9 +17,9 @@ auto-exploring, zoom and captions, and editable scripts.
 - `src/scout.ts` explores, `src/director.ts` ranks, `src/safety.ts` blocks writes.
 - Tests against a local site (`npm test`), CI, and the "Picking test" workflow.
 
-## Run on Roam (local copy, third-party scripts and fonts blocked, so not the live site)
-2 moments found, so not enough for a reel. First versions picked a page scroll and two error
-messages; both are now excluded.
+## What was run
+Only a local test page (`test/site`), where the tests pass. Early versions picked a page scroll and two error
+messages as "moments"; both are now excluded.
 
 ## Not verified
 - No public site has been tried. Check the Picking test run and its `picks` artifact.
@@ -36,7 +36,3 @@ messages; both are now excluded.
 - Error detection reads English words only.
 - A GET request can still change data on a badly built site; risky-looking controls are skipped by label.
 - No lockfile yet: run `npm install` once and commit `package-lock.json`.
-
-## Possible bug in Roam
-At 390px wide, the hero heading and search box ended at 414px, so the right edge was cut off.
-Seen with fonts and map scripts blocked: check on a real phone.

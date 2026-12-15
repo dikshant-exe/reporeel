@@ -1,0 +1,76 @@
+import { chromium } from 'playwright';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { openSession, recordScene } from './camera.ts';
+import { card, END_SECONDS, HOOK_SECONDS, join_, renderStills, scene } from './editor.ts';
+import { validate, type Storyboard } from './storyboard.ts';
+import { TOTAL_SECONDS, verify } from './verify.ts';
+
+const run = promisify(execFile);
+
+export interface Delivered { video: string; thumbnail: string; caption: string; notes: string[] }
+
+async function needFfmpeg(): Promise<void> {
+  try {
+    await run('ffmpeg', ['-version']);
+    await run('ffprobe', ['-version']);
+  } catch {
+    throw new Error('ffmpeg is not installed, and RepoReel needs it to cut the video. Install it (for example "sudo apt install ffmpeg" or "brew install ffmpeg") and try again.');
+  }
+}
+
+export async function render(input: unknown, outDir: string): Promise<Delivered> {
+  const sb: Storyboard = validate(input);
+  await needFfmpeg();
+  const dir = resolve(outDir);
+  const work = join(dir, 'work');
+  // Old results go first, so a failed run can never leave an earlier video that looks like this one's.
+  await Promise.all(['reel.mp4', 'thumbnail.png', 'caption.txt'].map((f) => rm(join(dir, f), { force: true })));
+  await rm(work, { recursive: true, force: true });
+  await mkdir(work, { recursive: true });
+  await writeFile(join(dir, 'storyboard.json'), JSON.stringify(sb, null, 2));
+
+  const stills = await renderStills(sb, work);
+  const parts: string[] = [];
+  await card(stills.hook, HOOK_SECONDS, join(work, 'p0.mp4'));
+  parts.push(join(work, 'p0.mp4'));
+
+  const browser = await chromium.launch();
+  let blocked: string[] = [];
+  try {
+    const session = await openSession(browser, sb);
+    blocked = session.blocked;
+    for (const [i, s] of sb.scenes.entries()) {
+      const list = await recordScene(session, s, i + 1, work);
+      const file = join(work, `p${i + 1}.mp4`);
+      await scene(stills.bg, stills.overlays[i]!, stills.mask, list, file);
+      parts.push(file);
+    }
+  } finally {
+    await browser.close();
+  }
+  await card(stills.end, END_SECONDS, join(work, 'p4.mp4'));
+  parts.push(join(work, 'p4.mp4'));
+
+  const draft = join(work, 'reel.mp4');
+  await join_(parts, join(work, 'parts.txt'), draft);
+  const notes = await verify(draft);
+  const video = join(dir, 'reel.mp4'); // only appears once the checks have passed
+  await rename(draft, video);
+  if (blocked.length) notes.push(`blocked ${blocked.length} request(s) that could have changed data`);
+
+  const thumbnail = join(dir, 'thumbnail.png');
+  await run('ffmpeg', ['-y', '-hide_banner', '-v', 'error', '-ss', String(HOOK_SECONDS + 3.2), '-i', video, '-frames:v', '1', thumbnail]);
+  const caption = join(dir, 'caption.txt');
+  await writeFile(caption, `${sb.postCaption}\n`);
+  notes.push(`total ${TOTAL_SECONDS}s`);
+  return { video, thumbnail, caption, notes };
+}
+
+export async function renderFile(path: string, outDir: string, url?: string): Promise<Delivered> {
+  const json = JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>;
+  if (url) json.url = url;
+  return render(json, outDir);
+}

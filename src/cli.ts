@@ -2,6 +2,8 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { rank } from './director.ts';
 import { scout } from './scout.ts';
+import { renderFile } from './render.ts';
+import { serve } from './serve.ts';
 
 export async function pick(url: string, outDir: string): Promise<string> {
   const found = await scout(url, outDir);
@@ -30,7 +32,23 @@ export async function pick(url: string, outDir: string): Promise<string> {
 
 const slug = (url: string) => url.replace(/^https?:\/\//, '').replace(/[^a-z0-9]+/gi, '-').replace(/-+$/, '').toLowerCase();
 
-if (process.argv[1]?.endsWith('cli.ts')) {
+if (process.argv[1]?.endsWith('cli.ts') && process.argv[2] === 'render') {
+  // render <storyboard.json> [--url <link>] [--out <folder>] [--serve <folder>]
+  const args = process.argv.slice(3);
+  const flag = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
+  const file = args[0];
+  if (!file || file.startsWith('--')) throw new Error('Usage: npm run render -- <storyboard.json> [--url <link>] [--out <folder>] [--serve <folder>]');
+  const local = args.includes('--serve') ? await serve(flag('--serve')!, 4173) : undefined;
+  try {
+    const done = await renderFile(file, flag('--out') ?? 'out/reel', flag('--url'));
+    console.log(`Video: ${done.video}\nThumbnail: ${done.thumbnail}\nCaption: ${done.caption}\n${done.notes.map((n) => `- ${n}`).join('\n')}`);
+  } catch (error) {
+    console.error(`FAILED: ${(error as Error).message}`);
+    process.exitCode = 1;
+  } finally {
+    local?.server.close();
+  }
+} else if (process.argv[1]?.endsWith('cli.ts')) {
   let urls = process.argv.slice(2);
   if (urls.length === 0) {
     const list = await readFile('sites.txt', 'utf8');

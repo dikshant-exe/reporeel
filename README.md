@@ -1,8 +1,14 @@
 # reporeel
 
-Paste a live link, get a short vertical video of the app working. **Early: there is no video yet.**
+Paste a live link, get a short vertical video of the app working. **Early: you write the storyboard by hand for now.**
 
-What exists is the picking test: open a site at phone size, try its safe controls, and rank the
+```
+npm run demo   # records examples/tasks.storyboard.json into out/demo/reel.mp4
+```
+
+Needs Node 22, ffmpeg and Chromium (`npx playwright install chromium`).
+
+Also the picking test: open a site at phone size, try its safe controls, and rank the
 moments where something visibly happens.
 
 ```

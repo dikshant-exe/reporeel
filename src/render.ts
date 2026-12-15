@@ -12,8 +12,18 @@ const run = promisify(execFile);
 
 export interface Delivered { video: string; thumbnail: string; caption: string; notes: string[] }
 
+async function needFfmpeg(): Promise<void> {
+  try {
+    await run('ffmpeg', ['-version']);
+    await run('ffprobe', ['-version']);
+  } catch {
+    throw new Error('ffmpeg is not installed, and RepoReel needs it to cut the video. Install it (for example "sudo apt install ffmpeg" or "brew install ffmpeg") and try again.');
+  }
+}
+
 export async function render(input: unknown, outDir: string): Promise<Delivered> {
   const sb: Storyboard = validate(input);
+  await needFfmpeg();
   const dir = resolve(outDir);
   const work = join(dir, 'work');
   // Old results go first, so a failed run can never leave an earlier video that looks like this one's.

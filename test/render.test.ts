@@ -64,3 +64,13 @@ test('the checker rejects a video that is the wrong size', { timeout: 60_000 }, 
   execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=white:s=640x360:d=20', '-pix_fmt', 'yuv420p', bad]);
   await assert.rejects(verify(bad), /not 1080x1920/);
 });
+
+test('says plainly when ffmpeg is missing', { timeout: 60_000 }, async () => {
+  const saved = process.env.PATH;
+  process.env.PATH = '/nonexistent';
+  try {
+    await assert.rejects(render(await example(), await mkdtemp(join(tmpdir(), 'reel-'))), /ffmpeg is not installed/);
+  } finally {
+    process.env.PATH = saved;
+  }
+});

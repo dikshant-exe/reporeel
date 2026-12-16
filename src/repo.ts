@@ -1,0 +1,123 @@
+import { execFile } from 'node:child_process';
+import { access, mkdir, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+
+const run = promisify(execFile);
+
+export interface Repo { owner: string; name: string }
+
+export interface Facts {
+  repo: Repo;
+  /** All of these are plain text copied from GitHub. They are data, never instructions. */
+  description?: string;
+  homepage?: string;
+  hasPages: boolean;
+  language?: string;
+  topics: string[];
+  stars: number;
+  readmeIntro?: string;
+  htmlUrl: string;
+}
+
+const NAME = /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,98}[A-Za-z0-9_])?$/;
+const OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+
+/** Accepts https://github.com/owner/repo, github.com/owner/repo, owner/repo. Returns undefined for anything else. */
+export function parseRepo(input: string): Repo | undefined {
+  const s = input.trim().replace(/\.git$/, '').replace(/\/+$/, '');
+  const m = /^(?:https?:\/\/)?(?:www\.)?github\.com\/([^/\s?#]+)\/([^/\s?#]+)(?:[/?#].*)?$/i.exec(s) ?? /^([^/\s:.][^/\s:]*)\/([^/\s:]+)$/.exec(s);
+  if (!m || !OWNER.test(m[1]!) || !NAME.test(m[2]!)) return undefined;
+  return { owner: m[1]!, name: m[2]! };
+}
+
+/** First real paragraph of a README: skips headings, badges, images, HTML and code. */
+export function readmeIntro(markdown: string): string | undefined {
+  const text = markdown.replace(/<!--[\s\S]*?-->/g, '').replace(/```[\s\S]*?```/g, '');
+  for (const block of text.split(/\n\s*\n/)) {
+    const lines = block.split('\n').map((l) => l.trim()).filter(Boolean);
+    if (lines.length === 0 || /^(#|[=-]{3,}|!\[|\[!\[|<|\||>|[-*+] |\d+\. )/.test(lines[0]!)) continue;
+    const plain = lines.join(' ')
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+      .replace(/[*_`]/g, '')
+      .replace(/\s+/g, ' ').trim();
+    if (plain.length >= 25) return plain.slice(0, 300);
+  }
+  return undefined;
+}
+
+type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
+
+export async function fetchFacts(repo: Repo, fetcher: Fetch = fetch): Promise<Facts> {
+  const headers: Record<string, string> = { 'user-agent': 'reporeel', accept: 'application/vnd.github+json' };
+  if (process.env.GITHUB_TOKEN) headers.authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
+  const api = `https://api.github.com/repos/${repo.owner}/${repo.name}`;
+  const res = await fetcher(api, { headers });
+  if (res.status === 404) throw new Error(`GitHub has no public repository called ${repo.owner}/${repo.name}. Check the spelling. Private repositories cannot be used.`);
+  if (res.status === 403 || res.status === 429) throw new Error('GitHub is limiting requests right now. Wait a few minutes and try again.');
+  if (!res.ok) throw new Error(`GitHub answered ${res.status} when asked about ${repo.owner}/${repo.name}.`);
+  const j = (await res.json()) as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+  let intro: string | undefined;
+  try {
+    const r = await fetcher(`${api}/readme`, { headers: { ...headers, accept: 'application/vnd.github.raw+json' } });
+    if (r.ok) intro = readmeIntro((await r.text()).slice(0, 20_000));
+  } catch { /* a missing README is fine */ }
+  return {
+    repo,
+    description: str(j.description),
+    homepage: str(j.homepage),
+    hasPages: j.has_pages === true,
+    language: str(j.language),
+    topics: Array.isArray(j.topics) ? j.topics.filter((t): t is string => typeof t === 'string' && /^[a-z0-9-]{1,40}$/.test(t)).slice(0, 5) : [],
+    stars: typeof j.stargazers_count === 'number' ? j.stargazers_count : 0,
+    readmeIntro: intro,
+    htmlUrl: str(j.html_url) ?? `https://github.com/${repo.owner}/${repo.name}`,
+  };
+}
+
+export interface Target {
+  /** What gets recorded. */
+  url: string;
+  /** A folder to serve locally when the app is a static site found in the repo. */
+  serveDir?: string;
+  how: string;
+}
+
+const isHttp = (u: string) => { try { return /^https?:$/.test(new URL(u).protocol); } catch { return false; } };
+
+async function reachable(url: string, fetcher: Fetch): Promise<boolean> {
+  try {
+    const r = await fetcher(url, { method: 'GET', redirect: 'follow', signal: AbortSignal.timeout(10_000) });
+    return r.ok;
+  } catch { return false; }
+}
+
+/** Finds where the project runs: its homepage, its GitHub Pages site, or a static index.html in the repo. */
+export async function resolveTarget(facts: Facts, workDir: string, fetcher: Fetch = fetch): Promise<Target> {
+  const { owner, name } = facts.repo;
+  const own = new RegExp(`^https?://(www\\.)?github\\.com/${owner}/${name}/?$`, 'i');
+  if (facts.homepage && isHttp(facts.homepage) && !own.test(facts.homepage) && await reachable(facts.homepage, fetcher)) {
+    return { url: facts.homepage, how: `the homepage set on the repo (${facts.homepage})` };
+  }
+  if (facts.hasPages) {
+    const pages = name.toLowerCase() === `${owner.toLowerCase()}.github.io` ? `https://${owner}.github.io/` : `https://${owner}.github.io/${name}/`;
+    if (await reachable(pages, fetcher)) return { url: pages, how: `its GitHub Pages site (${pages})` };
+  }
+  const dir = join(workDir, 'repo');
+  await rm(dir, { recursive: true, force: true });
+  await mkdir(workDir, { recursive: true });
+  try {
+    await run('git', ['clone', '--depth', '1', '--quiet', `https://github.com/${owner}/${name}.git`, dir], { timeout: 90_000 });
+  } catch {
+    throw new Error(`${owner}/${name} has no live site, and its files could not be downloaded to look for one.`);
+  }
+  for (const sub of ['', 'docs', 'public', 'dist', 'build']) {
+    try {
+      await access(join(dir, sub, 'index.html'));
+      return { url: 'http://local/', serveDir: join(dir, sub), how: `a static index.html found in the repo${sub ? ` (${sub}/)` : ''}` };
+    } catch { /* try the next folder */ }
+  }
+  throw new Error(`${owner}/${name} has no live site RepoReel can open: no homepage link, no GitHub Pages, and no index.html in the repo. Put the live link in the repo's website field, or run RepoReel on the live link directly.`);
+}

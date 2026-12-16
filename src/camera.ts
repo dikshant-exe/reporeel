@@ -21,6 +21,7 @@ const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** One browser tab that plays all three scenes in a row, so each scene starts where the last one ended. */
 export interface Session {
+  url: string;
   context: BrowserContext;
   page: Page;
   origin: string;
@@ -45,7 +46,7 @@ export async function openSession(browser: Browser, sb: Storyboard): Promise<Ses
     await context.close().catch(() => {});
     throw error;
   }
-  return { context, page, origin, blocked };
+  return { url: sb.url, context, page, origin, blocked };
 }
 
 function stayOnSite(s: Session, n: number): void {
@@ -81,7 +82,7 @@ async function allowed(el: ElementHandle, selector: string, n: number, typing: b
   if (typing && info.sensitive) throw new Error(`Scene ${n}: "${selector}" looks like a password, card or secret field. RepoReel never types into those.`);
 }
 
-async function run(s: Session, step: Step, n: number): Promise<void> {
+async function run(s: Session, step: Step, n: number, taps: number[]): Promise<void> {
   const { page } = s;
   switch (step.do) {
     case 'wait':
@@ -104,6 +105,7 @@ async function run(s: Session, step: Step, n: number): Promise<void> {
       await page.evaluate(([x, y]) => (window as unknown as { __tap(x: number, y: number): void }).__tap(x!, y!), [box.x + box.width / 2, box.y + box.height / 2]);
       await pause(120);
       await allowed(el, step.target, n, typing);
+      taps.push(Date.now());
       await el.tap({ timeout: 3000 });
       if (step.do === 'type') await page.keyboard.type(step.text, { delay: TIMING.perChar }); // goes to the box that was just tapped
       await pause(TIMING.after);
@@ -131,7 +133,14 @@ async function run(s: Session, step: Step, n: number): Promise<void> {
  * Chromium's own screencast only delivers 1x frames, so pictures are taken back to back at 2x
  * (about 25 a second) and each one is stamped with the moment it was requested.
  */
-export async function recordScene(s: Session, scene: Scene, n: number, dir: string): Promise<string> {
+export async function recordScene(s: Session, scene: Scene, n: number, dir: string): Promise<{ list: string; taps: number[] }> {
+  if (scene.fresh && n > 1) {
+    // Off camera: start this scene from the home screen again.
+    await s.page.goto(s.url, { waitUntil: 'load', timeout: 30_000 });
+    await s.page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});
+    await pause(400);
+  }
+  const tapTimes: number[] = [];
   const frames: { file: string; t: number }[] = [];
   const writes: Promise<void>[] = [];
   const cdp = await s.context.newCDPSession(s.page);
@@ -147,7 +156,7 @@ export async function recordScene(s: Session, scene: Scene, n: number, dir: stri
   })().catch(() => {}); // if the page closes mid-picture, the real error is reported elsewhere
   const began = Date.now();
   try {
-    for (const step of scene.steps) await run(s, step, n);
+    for (const step of scene.steps) await run(s, step, n, tapTimes);
     const used = (Date.now() - began) / 1000;
     if (used > SCENE_SECONDS) throw new Error(`Scene ${n} took ${used.toFixed(1)}s to play; a scene is ${SCENE_SECONDS}s. Shorten it.`);
     await pause(Math.max(0, SCENE_SECONDS + 0.3 - used) * 1000);
@@ -168,5 +177,5 @@ export async function recordScene(s: Session, scene: Scene, n: number, dir: stri
   });
   const list = join(dir, `scene-${n}.txt`);
   await writeFile(list, [...lines, `file '${frames[frames.length - 1]!.file.replace(/'/g, "'\\''")}'`].join('\n'));
-  return list;
+  return { list, taps: tapTimes.map((t) => Math.max(0, (t - began) / 1000)) };
 }

@@ -4,8 +4,9 @@ import { join, resolve } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { openSession, recordScene } from './camera.ts';
+import { addAudio, keepSilent } from './audio.ts';
 import { card, END_SECONDS, HOOK_SECONDS, join_, renderStills, scene } from './editor.ts';
-import { validate, type Storyboard } from './storyboard.ts';
+import { SCENE_SECONDS, validate, type Storyboard } from './storyboard.ts';
 import { TOTAL_SECONDS, verify } from './verify.ts';
 
 const run = promisify(execFile);
@@ -21,7 +22,9 @@ async function needFfmpeg(): Promise<void> {
   }
 }
 
-export async function render(input: unknown, outDir: string): Promise<Delivered> {
+export interface RenderOptions { music?: string; silent?: boolean }
+
+export async function render(input: unknown, outDir: string, opts: RenderOptions = {}): Promise<Delivered> {
   const sb: Storyboard = validate(input);
   await needFfmpeg();
   const dir = resolve(outDir);
@@ -34,6 +37,7 @@ export async function render(input: unknown, outDir: string): Promise<Delivered>
 
   const stills = await renderStills(sb, work);
   const parts: string[] = [];
+  const taps: number[] = [];
   await card(stills.hook, HOOK_SECONDS, join(work, 'p0.mp4'));
   parts.push(join(work, 'p0.mp4'));
 
@@ -43,7 +47,8 @@ export async function render(input: unknown, outDir: string): Promise<Delivered>
     const session = await openSession(browser, sb);
     blocked = session.blocked;
     for (const [i, s] of sb.scenes.entries()) {
-      const list = await recordScene(session, s, i + 1, work);
+      const { list, taps: sceneTaps } = await recordScene(session, s, i + 1, work);
+      for (const t of sceneTaps) taps.push(HOOK_SECONDS + i * SCENE_SECONDS + t);
       const file = join(work, `p${i + 1}.mp4`);
       await scene(stills.bg, stills.overlays[i]!, stills.mask, list, file);
       parts.push(file);
@@ -56,7 +61,11 @@ export async function render(input: unknown, outDir: string): Promise<Delivered>
 
   const draft = join(work, 'reel.mp4');
   await join_(parts, join(work, 'parts.txt'), draft);
-  const notes = await verify(draft);
+  const silent = join(work, 'silent.mp4');
+  await rename(draft, silent);
+  const audioNote = opts.silent ? await keepSilent(silent, draft) : await addAudio(silent, draft, TOTAL_SECONDS, { music: opts.music, taps });
+  const notes = await verify(draft, { audio: !opts.silent });
+  notes.push(`sound: ${audioNote}`);
   const video = join(dir, 'reel.mp4'); // only appears once the checks have passed
   await rename(draft, video);
   if (blocked.length) notes.push(`blocked ${blocked.length} request(s) that could have changed data`);
@@ -69,8 +78,8 @@ export async function render(input: unknown, outDir: string): Promise<Delivered>
   return { video, thumbnail, caption, notes };
 }
 
-export async function renderFile(path: string, outDir: string, url?: string): Promise<Delivered> {
+export async function renderFile(path: string, outDir: string, url?: string, opts: RenderOptions = {}): Promise<Delivered> {
   const json = JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>;
   if (url) json.url = url;
-  return render(json, outDir);
+  return render(json, outDir, opts);
 }

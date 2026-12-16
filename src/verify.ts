@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { H, HOOK_SECONDS, END_SECONDS, SCREEN, W } from './editor.ts';
 import { SCENE_SECONDS, SCENES } from './storyboard.ts';
+import { levels } from './audio.ts';
 
 const run = promisify(execFile);
 /** The phone screen without its rounded corners, which are always black. */
@@ -9,7 +10,7 @@ const INSIDE = `crop=${SCREEN.w - 160}:${SCREEN.h - 200}:${SCREEN.x + 80}:${SCRE
 export const TOTAL_SECONDS = HOOK_SECONDS + SCENES * SCENE_SECONDS + END_SECONDS;
 
 /** Refuses to hand over a video that is the wrong size, the wrong length, or has a blank phone screen. */
-export async function verify(file: string): Promise<string[]> {
+export async function verify(file: string, opts: { audio?: boolean } = {}): Promise<string[]> {
   const probe = JSON.parse((await run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height,codec_name,pix_fmt:format=duration', '-of', 'json', file])).stdout);
   const s = probe.streams[0];
   const seconds = Number(probe.format.duration);
@@ -34,6 +35,16 @@ export async function verify(file: string): Promise<string[]> {
     const change = Number(/YAVG=([\d.]+)/.exec(moved.stdout + moved.stderr)?.[1]);
     if (!(change > 0.15)) throw new Error(`Nothing changes on the phone screen in scene ${n + 1}. Not delivering it.`);
     notes.push(`scene ${n + 1}: content ok, the screen changes (${change.toFixed(2)})`);
+  }
+  if (opts.audio) {
+    const a = (await run('ffprobe', ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=codec_name,duration', '-of', 'json', file])).stdout;
+    const stream = JSON.parse(a).streams?.[0];
+    if (!stream) throw new Error('The video has no audio track. Not delivering it.');
+    if (stream.codec_name !== 'aac') throw new Error('The audio is not AAC, so some apps would not play it.');
+    const { mean, max } = await levels(file);
+    if (!(mean > -45)) throw new Error(`The audio is almost silent (average ${mean} dB). Not delivering it.`);
+    if (!(max < -0.3)) throw new Error(`The audio is clipping (peak ${max} dB). Not delivering it.`);
+    notes.push(`audio: aac, average ${mean} dB, peak ${max} dB`);
   }
   return notes;
 }

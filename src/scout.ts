@@ -18,12 +18,16 @@ interface Candidate {
   href?: string;
   /** Controls sharing a parent are variations of one feature. */
   group: string;
+  /** Stable selector, so the Camera can find the control again on a fresh load. */
+  target: string;
 }
 
 export interface Scouted {
   title: string;
   headings: string[];
   found: number;
+  description?: string;
+  scrollable: boolean;
   skippedAsRisky: string[];
   blocked: string[];
   failed: string[];
@@ -58,12 +62,29 @@ async function hideOverlays(page: Page): Promise<void> {
 }
 
 /** Tags every usable control and describes it. Runs inside the page. */
-function collect(page: Page): Promise<{ candidates: Candidate[]; headings: string[]; title: string }> {
+function collect(page: Page): Promise<{ candidates: Candidate[]; headings: string[]; title: string; description: string; scrollable: boolean }> {
   return page.evaluate(() => {
     const clean = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
     const headings = [...document.querySelectorAll<HTMLElement>('h1, h2, h3')].map((h) => clean(h.innerText)).filter(Boolean);
     const query = 'button, summary, select, a[href], [role=button], [role=tab], [role=switch], input, textarea';
     const candidates: Candidate[] = [];
+    const esc = (v: string) => v.replace(/["\\]/g, '\\$&');
+    const unique = (sel: string) => { try { return document.querySelectorAll(sel).length === 1; } catch { return false; } };
+    /** A selector that survives a reload: id, then a label, then the position in the page. */
+    const targetFor = (el: HTMLElement): string => {
+      const tag = el.tagName.toLowerCase();
+      if (el.id && unique(`#${CSS.escape(el.id)}`)) return `#${CSS.escape(el.id)}`;
+      for (const attr of ['aria-label', 'placeholder', 'name', 'data-testid']) {
+        const v = el.getAttribute(attr);
+        if (v && v.length < 80 && unique(`${tag}[${attr}="${esc(v)}"]`)) return `${tag}[${attr}="${esc(v)}"]`;
+      }
+      const path: string[] = [];
+      for (let n: HTMLElement | null = el; n && n !== document.body; n = n.parentElement) {
+        const same = n.parentElement ? [...n.parentElement.children].filter((c) => c.tagName === n!.tagName) : [n];
+        path.unshift(`${n.tagName.toLowerCase()}:nth-of-type(${same.indexOf(n) + 1})`);
+      }
+      return `body > ${path.join(' > ')}`;
+    };
     let i = 0;
     const groups = new Map<string, number>();
     const parents = new Map<Element | null, number>();
@@ -94,6 +115,7 @@ function collect(page: Page): Promise<{ candidates: Candidate[]; headings: strin
         kind = 'input';
         sample = headings[0]?.split(' ')[0] || 'Hello';
       } else if (tag === 'input') {
+        if (type === 'file') continue;
         if (type === 'checkbox' || type === 'radio') kind = 'toggle';
         else if (type !== 'button') continue;
       } else if (role === 'tab') {
@@ -109,11 +131,13 @@ function collect(page: Page): Promise<{ candidates: Candidate[]; headings: strin
       if (!parents.has(el.parentElement)) parents.set(el.parentElement, parents.size);
       const family = `${parents.get(el.parentElement)} ${tag} ${el.classList[0] ?? ''}`; // first class only: "active" must not split a row
       if (!groups.has(family)) groups.set(family, groups.size);
+      const target = targetFor(el);
       el.setAttribute('data-reporeel', String(i));
-      candidates.push({ selector: `[data-reporeel="${i}"]`, kind, label, sample, href, group: String(groups.get(family)) });
+      candidates.push({ selector: `[data-reporeel="${i}"]`, kind, label, sample, href, group: String(groups.get(family)), target });
       i++;
     }
-    return { candidates, headings, title: document.title };
+    const description = clean(document.querySelector('meta[name=description]')?.getAttribute('content'));
+    return { candidates, headings, title: document.title, description, scrollable: document.documentElement.scrollHeight > innerHeight * 1.6 };
   });
 }
 
@@ -176,7 +200,7 @@ export async function scout(url: string, outDir: string, limit = 20): Promise<Sc
     const lab = await labContext.newPage();
     await lab.goto('about:blank');
     const first = await open(browser, url);
-    const { candidates, headings, title } = await collect(first.page);
+    const { candidates, headings, title, description, scrollable } = await collect(first.page);
     const shot = await first.page.screenshot({ path: join(outDir, 'start.png') });
     const startGreys = await greys(lab, shot);
     if (new Set(startGreys).size < 3) throw new Error(`${url} rendered a blank screen.`);
@@ -209,6 +233,8 @@ export async function scout(url: string, outDir: string, limit = 20): Promise<Sc
         const a = await greys(lab, beforeShot);
         await page.waitForTimeout(700);
         const idle = await greys(lab, await page.screenshot()); // what moves by itself
+        let chooser = false;
+        page.on('filechooser', () => { chooser = true; }); // opening a file picker is not a moment
         const textBefore = new Set(await onScreen(page));
         const scrollBefore = await page.evaluate(() => scrollY);
         await act(page, now);
@@ -221,8 +247,9 @@ export async function scout(url: string, outDir: string, limit = 20): Promise<Sc
         if (now.kind !== 'link') await page.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), scrollBefore);
         const level = await greys(lab, await page.screenshot());
         const changed = a.filter((v, i) => !differs(v, idle[i]!) && differs(v, level[i]!)).length / a.length;
+        if (chooser) throw new Error('opens a file picker');
         const blank = new Set(b).size < 3;
-        trials.push({ id: String(n), kind: candidate.kind, label: candidate.label, changed: blank ? 0 : changed, print: b, before, after, error, group: candidate.group });
+        trials.push({ id: String(n), kind: candidate.kind, label: candidate.label, changed: blank ? 0 : changed, print: b, before, after, error, group: candidate.group, target: now.target, sample: now.sample });
       } catch (problem) {
         failed.push(`${candidate.label}: ${(problem as Error).message.split('\n')[0]}`);
       } finally {
@@ -232,7 +259,7 @@ export async function scout(url: string, outDir: string, limit = 20): Promise<Sc
         }
       }
     }
-    return { title, headings, found: candidates.length, skippedAsRisky, blocked, failed, trials };
+    return { title, headings, description, scrollable, found: candidates.length, skippedAsRisky, blocked, failed, trials };
   } finally {
     await browser.close();
   }

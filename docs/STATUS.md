@@ -1,0 +1,24 @@
+# What is tested, what is partly tested, what is unverified
+
+Updated at the end of each milestone. "Tested" means an automated test or a run that was looked at.
+
+## Tested
+- Storyboard validation, including 2 or 3 scenes, Enter option.
+- Director ranking and storyboard writing, including refusal to pad.
+- Repo link parsing, README intro, GitHub facts (with a fake GitHub).
+- Private-network blocking: address checks, link checks, and a real browser being stopped from fetching `169.254.169.254` and `10.0.0.5`.
+- Hostile pages: redirects out of the site, hidden delete buttons, Enter submitting a form, password fields.
+- Rendering the demo app to a 1080x1920 MP4, with frames looked at.
+- Audio: present, AAC, level measured.
+
+## Partly tested
+- Link to video on one real repo (`GoogleChromeLabs/squoosh`) on a GitHub runner: it ran and passed its own checks, but the video itself was not watched, and the picks were three near-identical sample images.
+- Enter-key typing: implemented and unit-tested, not yet seen working on a real site.
+
+## Unverified
+- Anything about how the audio sounds (only levels are measured).
+- DNS rebinding between the check and Chromium's own lookup.
+- Real sites other than the one above.
+
+## Not built yet
+Website, backend, queue, database, accounts, voice, templates, other aspect ratios, zoom, legal pages, SEO. See `docs/ARCHITECTURE.md`.

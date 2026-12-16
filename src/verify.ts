@@ -1,16 +1,17 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { H, HOOK_SECONDS, END_SECONDS, SCREEN, W } from './editor.ts';
-import { SCENE_SECONDS, SCENES } from './storyboard.ts';
+import { SCENE_SECONDS, totalSeconds } from './storyboard.ts';
 import { levels } from './audio.ts';
 
 const run = promisify(execFile);
 /** The phone screen without its rounded corners, which are always black. */
 const INSIDE = `crop=${SCREEN.w - 160}:${SCREEN.h - 200}:${SCREEN.x + 80}:${SCREEN.y + 100}`;
-export const TOTAL_SECONDS = HOOK_SECONDS + SCENES * SCENE_SECONDS + END_SECONDS;
 
 /** Refuses to hand over a video that is the wrong size, the wrong length, or has a blank phone screen. */
-export async function verify(file: string, opts: { audio?: boolean } = {}): Promise<string[]> {
+export async function verify(file: string, opts: { audio?: boolean; scenes?: number } = {}): Promise<string[]> {
+  const SCENES = opts.scenes ?? 3;
+  const TOTAL_SECONDS = totalSeconds(SCENES, HOOK_SECONDS, END_SECONDS);
   const probe = JSON.parse((await run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height,codec_name,pix_fmt:format=duration', '-of', 'json', file])).stdout);
   const s = probe.streams[0];
   const seconds = Number(probe.format.duration);

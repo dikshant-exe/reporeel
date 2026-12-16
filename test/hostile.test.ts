@@ -84,3 +84,25 @@ test('a failed run leaves no video behind', T, async () => {
     h.close();
   }
 });
+
+test('a page cannot make the browser reach a private network address', async () => {
+  const { chromium } = await import('playwright');
+  const { guard } = await import('../src/safety.ts');
+  const html = '<!doctype html><img id="a" src="http://169.254.169.254/x.png"><img id="b" src="http://10.0.0.5/y.png"><p>hi</p>';
+  const site = createServer((_, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(html));
+  await new Promise<void>((done) => site.listen(0, '127.0.0.1', done));
+  const origin = `http://127.0.0.1:${(site.address() as { port: number }).port}`;
+  const browser = await chromium.launch();
+  try {
+    const context = await browser.newContext();
+    const blocked = await guard(context, origin);
+    const page = await context.newPage();
+    await page.goto(origin);
+    await page.waitForTimeout(500);
+    assert.ok(blocked.some((b) => b.startsWith('PRIVATE http://169.254.169.254')), blocked.join(' | '));
+    assert.ok(blocked.some((b) => b.startsWith('PRIVATE http://10.0.0.5')), blocked.join(' | '));
+  } finally {
+    await browser.close();
+    site.close();
+  }
+});

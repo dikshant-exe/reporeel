@@ -1,4 +1,5 @@
 import type { BrowserContext } from 'playwright';
+import { hostIsPublic } from './netguard.ts';
 
 /**
  * Safe exploring is enforced on the network, not by guessing what a button does:
@@ -9,6 +10,12 @@ export async function guard(context: BrowserContext, origin: string): Promise<st
   await context.route('**/*', async (route) => {
     const req = route.request();
     const method = req.method();
+    const host = new URL(req.url()).hostname;
+    // Nothing on a private network is reachable, whatever the page asks for. Only the page's own host is exempt.
+    if (host !== new URL(origin).hostname && !req.url().startsWith('data:') && !(await hostIsPublic(host))) {
+      blocked.push(`PRIVATE ${req.url()}`);
+      return route.abort();
+    }
     if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
       blocked.push(`${method} ${req.url()}`);
       return route.abort();

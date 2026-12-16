@@ -18,6 +18,7 @@ interface Candidate {
   href?: string;
   /** Controls sharing a parent are variations of one feature. */
   group: string;
+  inForm: boolean;
   /** Stable selector, so the Camera can find the control again on a fresh load. */
   target: string;
 }
@@ -133,7 +134,7 @@ function collect(page: Page): Promise<{ candidates: Candidate[]; headings: strin
       if (!groups.has(family)) groups.set(family, groups.size);
       const target = targetFor(el);
       el.setAttribute('data-reporeel', String(i));
-      candidates.push({ selector: `[data-reporeel="${i}"]`, kind, label, sample, href, group: String(groups.get(family)), target });
+      candidates.push({ selector: `[data-reporeel="${i}"]`, kind, label, sample, href, group: String(groups.get(family)), inForm: !!el.closest('form'), target });
       i++;
     }
     const description = clean(document.querySelector('meta[name=description]')?.getAttribute('content'));
@@ -160,7 +161,8 @@ function onScreen(page: Page): Promise<string[]> {
 async function act(page: Page, c: Candidate): Promise<void> {
   const target = page.locator(c.selector);
   if (c.kind === 'input') {
-    await target.fill(c.sample ?? 'Hello', { timeout: 3000 }); // typed, never submitted
+    await target.fill(c.sample ?? 'Hello', { timeout: 3000 });
+    if (!c.inForm) await target.press('Enter'); // outside a form Enter cannot submit anything; inside one it is never pressed
   } else if (c.kind === 'select') {
     const value = await target.evaluate((s: HTMLSelectElement) => [...s.options].find((o) => !o.selected && !o.disabled)?.value);
     if (value !== undefined) await target.selectOption(value, { timeout: 3000 });
@@ -249,7 +251,7 @@ export async function scout(url: string, outDir: string, limit = 20): Promise<Sc
         const changed = a.filter((v, i) => !differs(v, idle[i]!) && differs(v, level[i]!)).length / a.length;
         if (chooser) throw new Error('opens a file picker');
         const blank = new Set(b).size < 3;
-        trials.push({ id: String(n), kind: candidate.kind, label: candidate.label, changed: blank ? 0 : changed, print: b, before, after, error, group: candidate.group, target: now.target, sample: now.sample });
+        trials.push({ id: String(n), kind: candidate.kind, label: candidate.label, changed: blank ? 0 : changed, print: b, before, after, error, group: candidate.group, target: now.target, sample: now.sample, enter: now.kind === 'input' && !now.inForm });
       } catch (problem) {
         failed.push(`${candidate.label}: ${(problem as Error).message.split('\n')[0]}`);
       } finally {

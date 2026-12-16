@@ -69,15 +69,17 @@ async function inspect(el: ElementHandle) {
     const editable = e.matches('input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]), textarea');
     const hint = [e.type, e.autocomplete, e.name, e.id, e.getAttribute('placeholder'), e.getAttribute('aria-label')].join(' ');
     const sensitive = /password|file|hidden|cc-|one-time|\b(pass|passwd|card|cvv|cvc|ssn|secret|token|otp)\b/i.test(hint);
-    return { label, submits, editable, sensitive };
+    const inForm = !!(e.form ?? e.closest('form'));
+    return { label, submits, editable, sensitive, inForm };
   });
 }
 
 /** Run before every tap and again just before it lands, because a page can change an element in between. */
-async function allowed(el: ElementHandle, selector: string, n: number, typing: boolean): Promise<void> {
+async function allowed(el: ElementHandle, selector: string, n: number, typing: boolean, enter = false): Promise<void> {
   const info = await inspect(el);
   if (info.submits) throw new Error(`Scene ${n}: "${selector}" would submit a form. RepoReel never submits forms.`);
   if (isRisky(info.label)) throw new Error(`Scene ${n}: "${info.label}" looks like it deletes, buys, sends or signs in. RepoReel never does that.`);
+  if (enter && info.inForm) throw new Error(`Scene ${n}: "${selector}" is inside a form, and Enter would submit it. RepoReel never submits forms.`);
   if (typing && !info.editable) throw new Error(`Scene ${n}: "${selector}" is not a text box.`);
   if (typing && info.sensitive) throw new Error(`Scene ${n}: "${selector}" looks like a password, card or secret field. RepoReel never types into those.`);
 }
@@ -107,7 +109,13 @@ async function run(s: Session, step: Step, n: number, taps: number[]): Promise<v
       await allowed(el, step.target, n, typing);
       taps.push(Date.now());
       await el.tap({ timeout: 3000 });
-      if (step.do === 'type') await page.keyboard.type(step.text, { delay: TIMING.perChar }); // goes to the box that was just tapped
+      if (step.do === 'type') {
+        await page.keyboard.type(step.text, { delay: TIMING.perChar }); // goes to the box that was just tapped
+        if (step.enter) {
+          await allowed(el, step.target, n, true, true);
+          await page.keyboard.press('Enter');
+        }
+      }
       await pause(TIMING.after);
       return stayOnSite(s, n);
     }

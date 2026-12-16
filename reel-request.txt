@@ -1,1 +1,1 @@
-https://github.com/GoogleChromeLabs/squoosh
+https://github.com/tastejs/todomvc

@@ -10,7 +10,8 @@ test('the example storyboard is valid', async () => {
 });
 
 const cases: [string, (sb: any) => void, RegExp][] = [
-  ['wrong number of scenes', (sb) => sb.scenes.pop(), /exactly 3 scenes/],
+  ['too few scenes', (sb) => { sb.scenes.pop(); sb.scenes.pop(); }, /needs 2 or 3 scenes/],
+  ['too many scenes', (sb) => sb.scenes.push(structuredClone(sb.scenes[0]), structuredClone(sb.scenes[0])), /needs 2 or 3 scenes/],
   ['link without http', (sb) => { sb.url = 'ftp://x'; }, /must start with http/],
   ['unknown step', (sb) => { sb.scenes[0].steps[0] = { do: 'press', key: 'Enter' }; }, /unknown step "press"/],
   ['scene too long', (sb) => { sb.scenes[0].steps.push({ do: 'wait', ms: 3000 }); }, /headroom/],
@@ -26,3 +27,12 @@ for (const [name, change, message] of cases) {
     assert.throws(() => validate(sb), message);
   });
 }
+
+test('two scenes are a valid storyboard, and Enter is a typed-step option', async () => {
+  const sb: any = JSON.parse(await readFile(new URL('../examples/tasks.storyboard.json', import.meta.url), 'utf8'));
+  sb.scenes.pop();
+  sb.scenes[0].steps = [{ do: 'type', target: '#new', text: 'Hi', enter: true }, { do: 'wait', ms: 500 }];
+  const ok = validate(sb);
+  assert.equal(ok.scenes.length, 2);
+  assert.equal((ok.scenes[0]!.steps[0] as { enter?: boolean }).enter, true);
+});

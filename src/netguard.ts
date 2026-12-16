@@ -47,3 +47,28 @@ export async function assertPublicUrl(input: string): Promise<URL> {
   if (!(await hostIsPublic(url.hostname))) throw new Error(`${url.hostname} is not a public website (it is a private or local address, or it does not exist), so RepoReel will not open it.`);
   return url;
 }
+
+/**
+ * Follows redirects by hand, checking every hop, and returns the address the site really lives at
+ * (so http://site becomes https://site). Throws if any hop is not public or the site does not answer.
+ */
+export async function finalUrl(input: string, fetcher: typeof fetch = fetch): Promise<URL> {
+  let url = await assertPublicUrl(input);
+  for (let hop = 0; hop < 6; hop++) {
+    let res: Response;
+    try {
+      res = await fetcher(url, { method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(15_000), headers: { 'user-agent': 'RepoReel (+https://github.com/dikshant-exe/reporeel)' } });
+    } catch {
+      throw new Error(`${url.host} did not answer. Check that the site is up and the link is right.`);
+    }
+    void res.body?.cancel().catch(() => {});
+    const to = res.headers.get('location');
+    if (res.status >= 300 && res.status < 400 && to) {
+      url = await assertPublicUrl(new URL(to, url).href);
+      continue;
+    }
+    if (!res.ok) throw new Error(`${url.href} answered ${res.status}, so there is nothing to record.`);
+    return url;
+  }
+  throw new Error(`${input} redirects too many times.`);
+}

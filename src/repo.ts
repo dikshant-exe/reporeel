@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { access, mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { finalUrl } from './netguard.ts';
 
 const run = promisify(execFile);
 
@@ -87,23 +88,21 @@ export interface Target {
 
 const isHttp = (u: string) => { try { return /^https?:$/.test(new URL(u).protocol); } catch { return false; } };
 
-async function reachable(url: string, fetcher: Fetch): Promise<boolean> {
-  try {
-    const r = await fetcher(url, { method: 'GET', redirect: 'follow', signal: AbortSignal.timeout(10_000) });
-    return r.ok;
-  } catch { return false; }
+/** The live address after redirects, or undefined when it is not a public, working site. */
+async function liveAddress(url: string, fetcher: Fetch): Promise<string | undefined> {
+  try { return (await finalUrl(url, fetcher as typeof fetch)).href; } catch { return undefined; }
 }
 
 /** Finds where the project runs: its homepage, its GitHub Pages site, or a static index.html in the repo. */
 export async function resolveTarget(facts: Facts, workDir: string, fetcher: Fetch = fetch): Promise<Target> {
   const { owner, name } = facts.repo;
   const own = new RegExp(`^https?://(www\\.)?github\\.com/${owner}/${name}/?$`, 'i');
-  if (facts.homepage && isHttp(facts.homepage) && !own.test(facts.homepage) && await reachable(facts.homepage, fetcher)) {
-    return { url: facts.homepage, how: `the homepage set on the repo (${facts.homepage})` };
-  }
+  const home = facts.homepage && isHttp(facts.homepage) && !own.test(facts.homepage) ? await liveAddress(facts.homepage, fetcher) : undefined;
+  if (home) return { url: home, how: `the homepage set on the repo (${facts.homepage})` };
   if (facts.hasPages) {
     const pages = name.toLowerCase() === `${owner.toLowerCase()}.github.io` ? `https://${owner}.github.io/` : `https://${owner}.github.io/${name}/`;
-    if (await reachable(pages, fetcher)) return { url: pages, how: `its GitHub Pages site (${pages})` };
+    const live = await liveAddress(pages, fetcher);
+    if (live) return { url: live, how: `its GitHub Pages site (${pages})` };
   }
   const dir = join(workDir, 'repo');
   await rm(dir, { recursive: true, force: true });

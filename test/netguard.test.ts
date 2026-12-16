@@ -22,3 +22,27 @@ test('links that point inside a network are rejected with a plain reason', async
 test('a host that does not resolve is refused', async () => {
   assert.equal(await hostIsPublic('this-name-does-not-exist.invalid'), false);
 });
+
+import { finalUrl } from '../src/netguard.ts';
+
+test('finalUrl follows an http to https redirect and returns the real address', async () => {
+  const seen: string[] = [];
+  const fake = (async (u: URL | string) => {
+    seen.push(String(u));
+    return String(u).startsWith('http:')
+      ? new Response(null, { status: 301, headers: { location: 'https://8.8.8.8/app/' } })
+      : new Response('ok', { status: 200 });
+  }) as unknown as typeof fetch;
+  assert.equal((await finalUrl('http://8.8.8.8/', fake)).href, 'https://8.8.8.8/app/');
+  assert.equal(seen.length, 2);
+});
+
+test('finalUrl refuses a redirect into a private address', async () => {
+  const fake = (async () => new Response(null, { status: 302, headers: { location: 'http://169.254.169.254/latest/' } })) as unknown as typeof fetch;
+  await assert.rejects(finalUrl('https://8.8.8.8/', fake), /not a public website/);
+});
+
+test('finalUrl explains a site that errors', async () => {
+  const fake = (async () => new Response('no', { status: 500 })) as unknown as typeof fetch;
+  await assert.rejects(finalUrl('https://8.8.8.8/', fake), /answered 500/);
+});

@@ -4,7 +4,7 @@ import { toStoryboard, rank } from './director.ts';
 import { fetchFacts, parseRepo, resolveTarget, type Facts } from './repo.ts';
 import { render, type Delivered, type RenderOptions } from './render.ts';
 import { scout } from './scout.ts';
-import { assertPublicUrl } from './netguard.ts';
+import { finalUrl } from './netguard.ts';
 import { serve } from './serve.ts';
 
 export interface ReelOptions extends RenderOptions { facts?: Facts; /** For development only: lets a link on this computer through. */ allowLocal?: boolean }
@@ -29,9 +29,9 @@ export async function reel(input: string, outDir: string, opts: ReelOptions = {}
       if (target.serveDir) {
         local = await serve(target.serveDir);
         url = local.url;
-      } else url = (await assertPublicUrl(target.url)).href;
+      } else url = target.url; // already checked and redirect-resolved by resolveTarget
     } else if (/^https?:\/\//i.test(input.trim())) {
-      url = opts.allowLocal ? new URL(input.trim()).href : (await assertPublicUrl(input)).href;
+      url = opts.allowLocal ? new URL(input.trim()).href : (await finalUrl(input)).href;
       story.push(`Live site: ${url}`);
     } else {
       throw new Error(`"${input}" is not a GitHub repo link (like https://github.com/owner/repo) or a live site link (starting with http:// or https://).`);

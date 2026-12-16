@@ -237,6 +237,9 @@ export async function scout(url: string, outDir: string, limit = 20, log: (line:
 
     const trials: Trial[] = [];
     const failed: string[] = [];
+    const startKeys = new Set(candidates.map((c) => `${c.kind}:${c.label}`));
+    /** Controls that only appear after typing something and pressing Enter. */
+    let seed: { base: Candidate; follow: Candidate[] } | undefined;
     const blocked = [...first.blocked];
     const began = Date.now();
     log(`scout: ${candidates.length} controls found, ${safe.length} safe to try`);
@@ -273,6 +276,12 @@ export async function scout(url: string, outDir: string, limit = 20, log: (line:
         const changed = a.filter((v, i) => !differs(v, idle[i]!) && differs(v, level[i]!)).length / a.length;
         if (chooser) throw new Error('opens a file picker');
         const blank = new Set(b).size < 3;
+        if (!seed && now.kind === 'input' && !now.inForm && !blank && changed >= 0.004) {
+          const fresh = (await collect(page)).candidates.filter((c) => !startKeys.has(`${c.kind}:${c.label}`) && !isRisky(`${c.label} ${c.href ?? ''}`) && c.kind !== 'input' && c.kind !== 'link');
+          const group = new Set<string>();
+          const follow = fresh.filter((c) => !group.has(c.group) && group.add(c.group)).slice(0, 3);
+          if (follow.length) seed = { base: now, follow };
+        }
         trials.push({ id: String(n), kind: candidate.kind, label: candidate.label, changed: blank ? 0 : changed, print: b, before, after, error, group: candidate.group, target: now.target, sample: now.sample, enter: now.kind === 'input' && !now.inForm });
         })(), candidate.label);
       } catch (problem) {
@@ -280,6 +289,38 @@ export async function scout(url: string, outDir: string, limit = 20, log: (line:
       } finally {
         if (session) blocked.push(...session.blocked);
         await closeHard(trialBrowser);
+      }
+    }
+    for (const [k, follow] of (seed?.follow ?? []).entries()) {
+      const chainBrowser = await chromium.launch();
+      let session: Awaited<ReturnType<typeof open>> | undefined;
+      try {
+        await within(TRIAL_MS + 10_000, (async () => {
+          session = await open(chainBrowser, url);
+          const { page } = session;
+          const base = seed!.base;
+          const input = page.locator(base.target).first();
+          await input.fill(base.sample ?? 'Hello', { timeout: 3000 });
+          await input.press('Enter');
+          await page.waitForTimeout(700);
+          const now = (await collect(page)).candidates.find((c) => c.kind === follow.kind && c.label === follow.label);
+          if (!now) throw new Error('not there after typing');
+          await page.locator(now.selector).scrollIntoViewIfNeeded({ timeout: 3000 });
+          const beforeShot = await page.screenshot();
+          const a = await greys(lab, beforeShot);
+          const idle = await greys(lab, await page.screenshot());
+          await act(page, now);
+          const id = `c${k}`;
+          await writeFile(join(outDir, `${id}-before.png`), beforeShot);
+          const b = await greys(lab, await page.screenshot({ path: join(outDir, `${id}-after.png`) }));
+          const changed = a.filter((v, i) => !differs(v, idle[i]!) && differs(v, b[i]!)).length / a.length;
+          trials.push({ id, kind: follow.kind, label: follow.label, changed: new Set(b).size < 3 ? 0 : changed, print: b, before: `${id}-before.png`, after: `${id}-after.png`, group: `after-${follow.group}`, target: now.target, prelude: { target: base.target, sample: base.sample ?? 'Hello' } });
+        })(), `follow-up "${follow.label}"`);
+      } catch (problem) {
+        failed.push(`after typing, ${follow.label}: ${(problem as Error).message.split('\n')[0]}`);
+      } finally {
+        if (session) blocked.push(...(session as Awaited<ReturnType<typeof open>>).blocked);
+        await closeHard(chainBrowser);
       }
     }
     return { title, headings, description, scrollable, found: candidates.length, skippedAsRisky, blocked, failed, trials };

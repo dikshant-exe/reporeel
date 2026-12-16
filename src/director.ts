@@ -20,6 +20,8 @@ export interface Trial {
   sample?: string;
   /** Enter was pressed after typing, in a box outside any form. */
   enter?: boolean;
+  /** For a follow-up moment: what had to be typed first, to make this control appear. */
+  prelude?: { target: string; sample: string };
 }
 
 const FAILURE = /\b(blocked|denied|unavailable|failed|failure|error|try again|not found|no results|could ?n[o']t|can ?not|can't|first|required|invalid|offline)\b/i;
@@ -116,6 +118,14 @@ export function toStoryboard(picks: Pick[], ctx: Context): Storyboard {
   const scenes: Scene[] = picks.filter((p) => p.target).slice(0, MAX_SCENES).map((p): Scene => {
     const label = clip(p.label, 30);
     const typing = p.kind === 'input';
+    if (p.prelude) {
+      return {
+        caption: `Then tap “${clip(p.label, 28)}”`,
+        why: `${p.reason}; appears only after typing and pressing Enter; score ${p.score}`,
+        fresh: true,
+        steps: [{ do: 'type', target: p.prelude.target, text: safeText(p.prelude.sample).slice(0, 5).trim() || 'Hi', enter: true }, { do: 'tap', target: p.target! }],
+      };
+    }
     return {
       caption: typing ? `Type in “${label}”` : `Tap “${label}”`,
       why: `${p.reason}; score ${p.score}`,

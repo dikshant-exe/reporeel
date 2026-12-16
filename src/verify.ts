@@ -26,7 +26,7 @@ export async function verify(file: string, opts: { audio?: boolean; scenes?: num
     const text = stdout + stderr;
     const low = Number(/YMIN=(\d+)/.exec(text)?.[1]);
     const high = Number(/YMAX=(\d+)/.exec(text)?.[1]);
-    if (!(high - low > 25)) throw new Error(`Scene ${n + 1} looks blank at ${t}s. Not delivering it.`);
+    if (!(high - low > 25)) throw new Error(`Scene ${n + 1} looks blank at ${t}s (darkest ${low}, brightest ${high}, needs a spread of more than 25). Not delivering it.`);
     // The screen has to move: compare the start and the end of the scene.
     const crop = INSIDE;
     const first = HOOK_SECONDS + n * SCENE_SECONDS + 0.3;

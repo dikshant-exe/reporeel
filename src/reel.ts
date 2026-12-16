@@ -42,6 +42,8 @@ export async function reel(input: string, outDir: string, opts: ReelOptions = {}
     const picks = rank(found.trials, `${found.title} ${found.headings.join(' ')}`);
     story.push(`Explored ${found.trials.length} of ${found.found} controls; picked ${picks.length} moment(s): ${picks.map((p) => `${p.kind} "${p.label}"`).join(', ') || 'none'}`);
     const sb = toStoryboard(picks, { url, title: found.title, description: found.description, scrollable: found.scrollable, facts });
+    story.push(...sb.scenes.map((s, i) => `Scene ${i + 1}: ${s.caption} -> ${s.steps.map((st) => (st.do === 'wait' ? 'wait' : `${st.do} ${'target' in st ? st.target : ''}`)).join(', ')}`));
+    console.error(story.slice(-sb.scenes.length - 1).join('\n'));
     const delivered = await render(sb, dir, opts);
     await writeFile(join(dir, 'story.txt'), story.join('\n') + '\n');
     return { ...delivered, storyboard: join(dir, 'storyboard.json'), story };

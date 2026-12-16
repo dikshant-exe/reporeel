@@ -5,6 +5,7 @@
   "type": "module",
   "engines": { "node": ">=22" },
   "scripts": {
+    "reel": "tsx src/cli.ts reel",
     "pick": "tsx src/cli.ts",
     "render": "tsx src/cli.ts render",
     "demo": "tsx src/cli.ts render examples/tasks.storyboard.json --serve examples/tasks --out out/demo",

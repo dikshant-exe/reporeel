@@ -12,6 +12,8 @@ export interface Scene {
   /** Why this moment was chosen. Written by the Director later; free text for now. */
   why?: string;
   steps: Step[];
+  /** Reload the page before this scene, so it starts from the home screen. */
+  fresh?: boolean;
 }
 
 export interface Storyboard {
@@ -84,7 +86,7 @@ export function validate(input: unknown): Storyboard {
     const seconds = steps.reduce((t, st) => t + stepSeconds(st), 0);
     // Each action also costs the browser about 150ms that is not counted here.
     if (seconds > SCENE_SECONDS - 1) fail(at, `its steps take about ${seconds.toFixed(1)}s, and a scene is ${SCENE_SECONDS}s with a second of headroom. Remove a step or shorten a wait.`);
-    return { caption: text(s.caption, `${at} caption`, 48), why: typeof s.why === 'string' ? s.why : undefined, steps };
+    return { caption: text(s.caption, `${at} caption`, 48), why: typeof s.why === 'string' ? s.why : undefined, steps, ...(s.fresh === true ? { fresh: true } : {}) };
   });
   for (const s of scenes) for (const st of s.steps) {
     if (st.do === 'type' && /[\x00-\x1f\x7f]/.test(st.text)) fail('a typed text', 'must not contain line breaks or control characters, because Enter would submit a form.');

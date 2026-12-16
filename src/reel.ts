@@ -37,7 +37,8 @@ export async function reel(input: string, outDir: string, opts: ReelOptions = {}
       throw new Error(`"${input}" is not a GitHub repo link (like https://github.com/owner/repo) or a live site link (starting with http:// or https://).`);
     }
 
-    const found = await scout(url, join(dir, 'scout'));
+    const say = (line: string) => console.error(line);
+    const found = await scout(url, join(dir, 'scout'), 20, say);
     const picks = rank(found.trials, `${found.title} ${found.headings.join(' ')}`);
     story.push(`Explored ${found.trials.length} of ${found.found} controls; picked ${picks.length} moment(s): ${picks.map((p) => `${p.kind} "${p.label}"`).join(', ') || 'none'}`);
     const sb = toStoryboard(picks, { url, title: found.title, description: found.description, scrollable: found.scrollable, facts });

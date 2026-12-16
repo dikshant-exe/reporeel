@@ -193,7 +193,17 @@ async function greys(lab: Page, png: Buffer): Promise<number[]> {
 
 const differs = (a: number, b: number) => Math.abs(a - b) > 24;
 
-export async function scout(url: string, outDir: string, limit = 20): Promise<Scouted> {
+const TRIAL_MS = 25_000;
+const SCOUT_MS = 150_000;
+
+/** Nothing may hang: a trial that takes too long is given up on, and the whole scout has a deadline. */
+function within<T>(ms: number, work: Promise<T>, what: string): Promise<T> {
+  let timer: NodeJS.Timeout;
+  const late = new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error(`${what} took longer than ${ms / 1000}s`)), ms); });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
+
+export async function scout(url: string, outDir: string, limit = 20, log: (line: string) => void = () => {}): Promise<Scouted> {
   await mkdir(outDir, { recursive: true });
   const browser = await chromium.launch();
   try {
@@ -222,10 +232,14 @@ export async function scout(url: string, outDir: string, limit = 20): Promise<Sc
     const trials: Trial[] = [];
     const failed: string[] = [];
     const blocked = [...first.blocked];
+    const began = Date.now();
+    log(`scout: ${candidates.length} controls found, ${safe.length} safe to try`);
     for (const [n, candidate] of safe.slice(0, limit).entries()) {
+      if (Date.now() - began > SCOUT_MS) { failed.push(`stopped after ${SCOUT_MS / 1000}s; ${safe.slice(0, limit).length - n} controls not tried`); break; }
       // A fresh load each time, so one tap cannot affect the next.
       let session: Awaited<ReturnType<typeof open>> | undefined;
       try {
+        await within(TRIAL_MS, (async () => {
         session = await open(browser, url);
         const { page } = session;
         const now = (await collect(page)).candidates.find((c) => c.kind === candidate.kind && c.label === candidate.label);
@@ -252,6 +266,7 @@ export async function scout(url: string, outDir: string, limit = 20): Promise<Sc
         if (chooser) throw new Error('opens a file picker');
         const blank = new Set(b).size < 3;
         trials.push({ id: String(n), kind: candidate.kind, label: candidate.label, changed: blank ? 0 : changed, print: b, before, after, error, group: candidate.group, target: now.target, sample: now.sample, enter: now.kind === 'input' && !now.inForm });
+        })(), candidate.label);
       } catch (problem) {
         failed.push(`${candidate.label}: ${(problem as Error).message.split('\n')[0]}`);
       } finally {

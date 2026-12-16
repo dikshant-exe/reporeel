@@ -1,2 +1,3 @@
 https://github.com/tastejs/todomvc
 # retry after redirect fix
+# retry with timeouts

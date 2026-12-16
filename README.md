@@ -23,3 +23,17 @@ On GitHub: **Actions → Picking test**. It runs the sites in `sites.txt`; downl
 
 - [Where the project stands and what is next](docs/HANDOFF.md)
 - [Competitor study](docs/COMPETITORS.md)
+
+## Make a reel from a repo link
+
+```
+npm run reel -- https://github.com/owner/repo
+npm run reel -- https://some-live-site.example   # or a live link directly
+```
+
+RepoReel reads the repo (description, topics, README intro), finds where it runs (the repo's website field, then GitHub Pages, then a static `index.html` in the repo), opens it at phone size, tries the safe controls, keeps the 3 moments that visibly change the screen, writes `storyboard.json` itself, and renders a 20s 1080x1920 video with generated music and tap sounds. Options: `--out <folder>`, `--music <file>` (a track you are allowed to use), `--silent`.
+
+If it cannot find 2 or more real moments it stops with a plain-English reason instead of making a weak video.
+
+On GitHub: Actions, "Make a reel", Run workflow, paste the link. The video is in the run's artifacts.
+

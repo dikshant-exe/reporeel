@@ -62,3 +62,16 @@ Then milestone 3: connect the Picking test output to `storyboard.json` (Director
 - Error detection reads English words only.
 - A GET request can still change data on a badly built site; risky-looking controls are skipped by label.
 - No lockfile yet: run `npm install` once and commit `package-lock.json`.
+
+## Link to video (branch link-to-video)
+
+Built: `src/repo.ts` (parse repo link, GitHub facts, find the live site), `src/reel.ts` (whole pipeline), `Director.toStoryboard` (writes the storyboard), `src/audio.ts` (generated music plus tap sounds, optional `--music`), audio checks in `verify`, workflow `reel.yml`.
+
+Verified: unit tests (33 pass), one full run on the local demo app: frames looked right, audio is AAC with an average of -20 dB and a peak of -4.5 dB.
+
+Not verified: any real site or repo end to end (run `reel.yml` and read the artifacts); the sound itself, because I can only measure it, not listen. Please listen once.
+
+Known weak spots:
+- The Director still cannot type then press Enter, drag on a canvas, or chain "type then tap Add". Sites like todomvc, monkeytype and excalidraw will probably fail loudly or give thin picks.
+- Scenes are single taps. No zoom yet, so text on the phone is small (milestone 2).
+- Scenes with tiny changes (a checkbox) are valid but not exciting.

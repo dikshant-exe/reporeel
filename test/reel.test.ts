@@ -54,11 +54,16 @@ test('a localhost link never goes into the post caption', () => {
   assert.doesNotMatch(sb.postCaption, /127\.0\.0\.1/);
 });
 
-test('too few moments fails loudly instead of making a thin reel', () => {
+test('too few moments fails loudly, and no filler scene is ever added', () => {
   assert.throws(() => toStoryboard([pick('A')], { url: 'https://x.dev/', title: 'T', scrollable: true, facts }), /only 1 moment/);
-  assert.throws(() => toStoryboard([pick('A'), pick('B')], { url: 'https://x.dev/', title: 'T', scrollable: false, facts }), /too short to scroll/);
-  const filled = toStoryboard([pick('A'), pick('B')], { url: 'https://x.dev/', title: 'T', scrollable: true, facts });
-  assert.equal(filled.scenes[2]!.caption, 'Scroll through the page');
+  const two = toStoryboard([pick('A'), pick('B')], { url: 'https://x.dev/', title: 'T', scrollable: true, facts });
+  assert.equal(two.scenes.length, 2);
+});
+
+test('typing with Enter is carried into the storyboard only when the scout pressed it', () => {
+  const sb = toStoryboard([{ ...pick('New todo', 'input'), enter: true }, pick('B')], { url: 'https://x.dev/', title: 'T', facts });
+  const step = sb.scenes[0]!.steps[0]!;
+  assert.ok(step.do === 'type' && step.enter === true);
 });
 
 test('the audio is present, in range, and never louder than full scale', async () => {
@@ -70,4 +75,10 @@ test('the audio is present, in range, and never louder than full scale', async (
   const { mean, max } = await levels(out);
   assert.ok(mean > -35 && mean < -10, `mean ${mean}`);
   assert.ok(max < -0.5, `peak ${max}`);
+});
+
+test('a checkbox with no real label is not captioned with its default value', () => {
+  const sb = toStoryboard([pick('New task', 'input'), { ...pick('on', 'toggle'), prelude: { target: '#new', sample: 'Hello' } }], { url: 'https://x.dev/', title: 'T', facts });
+  assert.equal(sb.scenes[1]!.caption, 'Then tick the checkbox');
+  assert.doesNotThrow(() => validate(sb));
 });

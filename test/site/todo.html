@@ -1,0 +1,23 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Todo Enter</title>
+<style>body{font:18px system-ui;margin:0;padding:20px;background:#f6f4ff}input[type=text]{width:100%;box-sizing:border-box;font-size:20px;padding:12px}
+li{list-style:none;padding:10px;background:#fff;margin:6px 0;border-radius:8px}li.done{text-decoration:line-through;opacity:.5}
+nav{display:none;gap:8px;margin-top:12px}nav button{font-size:16px;padding:8px 14px}.on{background:#6c47ff;color:#fff}</style>
+<h1>Todos</h1>
+<input type="text" id="new" placeholder="What needs to be done?">
+<ul id="list"></ul>
+<nav id="filters"><button class="f on" data-f="all">All items</button><button class="f" data-f="active">Active items</button><button class="f" data-f="done">Finished items</button></nav>
+<script>
+const list=document.getElementById('list'),nav=document.getElementById('filters');
+document.getElementById('new').addEventListener('keydown',e=>{
+  if(e.key!=='Enter'||!e.target.value.trim())return;
+  const li=document.createElement('li');
+  li.innerHTML='<label><input type="checkbox"> <span></span></label>';
+  li.querySelector('span').textContent=e.target.value;
+  li.querySelector('input').addEventListener('change',ev=>li.classList.toggle('done',ev.target.checked));
+  list.appendChild(li);e.target.value='';nav.style.display='flex';
+});
+nav.addEventListener('click',e=>{const f=e.target.dataset.f;if(!f)return;
+  nav.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b===e.target));
+  list.querySelectorAll('li').forEach(li=>{const d=li.classList.contains('done');li.style.display=f==='all'||(f==='done')===d?'':'none'});});
+</script>

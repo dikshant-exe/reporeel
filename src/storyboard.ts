@@ -3,7 +3,7 @@ import { isRisky } from './safety.ts';
 export type Step =
   | { do: 'wait'; ms: number }
   | { do: 'tap'; target: string }
-  | { do: 'type'; target: string; text: string }
+  | { do: 'type'; target: string; text: string; /** Press Enter afterwards. Only allowed for boxes outside a form. */ enter?: boolean }
   | { do: 'scroll'; by: number };
 
 export interface Scene {
@@ -28,7 +28,8 @@ export interface Storyboard {
   accent?: string;
 }
 
-export const SCENES = 3;
+export const MIN_SCENES = 2;
+export const MAX_SCENES = 3;
 export const SCENE_SECONDS = 5;
 
 /** Timing the Camera uses, so the length of a scene can be known before recording. */
@@ -38,10 +39,13 @@ export function stepSeconds(s: Step): number {
   switch (s.do) {
     case 'wait': return s.ms / 1000;
     case 'tap': return (TIMING.lead + TIMING.after) / 1000;
-    case 'type': return (TIMING.lead + TIMING.perChar * s.text.length + TIMING.after) / 1000;
+    case 'type': return (TIMING.lead + TIMING.perChar * s.text.length + TIMING.after + (s.enter ? 300 : 0)) / 1000;
     case 'scroll': return (TIMING.lead + TIMING.scrollMs + 300) / 1000;
   }
 }
+
+/** Length of the finished video: hook, scenes, end card. */
+export const totalSeconds = (scenes: number, hook = 2, end = 3): number => hook + scenes * SCENE_SECONDS + end;
 
 const fail = (where: string, why: string): never => { throw new Error(`storyboard.json, ${where}: ${why}`); };
 const obj = (v: unknown, where: string): Record<string, unknown> =>
@@ -60,7 +64,7 @@ export function validate(input: unknown): Storyboard {
   if (!/^https?:\/\//.test(url)) fail('url', 'must start with http:// or https://.');
   const hook = obj(sb.hook, 'hook');
   const end = obj(sb.end, 'end');
-  if (!Array.isArray(sb.scenes) || sb.scenes.length !== SCENES) fail('scenes', `needs exactly ${SCENES} scenes.`);
+  if (!Array.isArray(sb.scenes) || sb.scenes.length < MIN_SCENES || sb.scenes.length > MAX_SCENES) fail('scenes', `needs ${MIN_SCENES} or ${MAX_SCENES} scenes.`);
   const scenes = (sb.scenes as unknown[]).map((raw, n): Scene => {
     const at = `scene ${n + 1}`;
     const s = obj(raw, at);
@@ -75,7 +79,7 @@ export function validate(input: unknown): Storyboard {
         case 'tap':
           return { do: 'tap', target: text(st.target, `${where} target`, 200) };
         case 'type':
-          return { do: 'type', target: text(st.target, `${where} target`, 200), text: text(st.text, `${where} text`, 40) };
+          return { do: 'type', target: text(st.target, `${where} target`, 200), text: text(st.text, `${where} text`, 40), ...(st.enter === true ? { enter: true } : {}) };
         case 'scroll':
           if (typeof st.by !== 'number' || Math.abs(st.by) > 3000) fail(where, '"by" must be a number of pixels, at most 3000 either way.');
           return { do: 'scroll', by: st.by as number };

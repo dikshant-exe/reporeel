@@ -5,9 +5,10 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { openSession, recordScene } from './camera.ts';
 import { addAudio, keepSilent } from './audio.ts';
+import { closeHard, within } from './scout.ts';
 import { card, END_SECONDS, HOOK_SECONDS, join_, renderStills, scene } from './editor.ts';
-import { SCENE_SECONDS, validate, type Storyboard } from './storyboard.ts';
-import { TOTAL_SECONDS, verify } from './verify.ts';
+import { SCENE_SECONDS, totalSeconds, validate, type Storyboard } from './storyboard.ts';
+import { verify } from './verify.ts';
 
 const run = promisify(execFile);
 
@@ -35,6 +36,7 @@ export async function render(input: unknown, outDir: string, opts: RenderOptions
   await mkdir(work, { recursive: true });
   await writeFile(join(dir, 'storyboard.json'), JSON.stringify(sb, null, 2));
 
+  const TOTAL_SECONDS = totalSeconds(sb.scenes.length, HOOK_SECONDS, END_SECONDS);
   const stills = await renderStills(sb, work);
   const parts: string[] = [];
   const taps: number[] = [];
@@ -44,27 +46,27 @@ export async function render(input: unknown, outDir: string, opts: RenderOptions
   const browser = await chromium.launch();
   let blocked: string[] = [];
   try {
-    const session = await openSession(browser, sb);
+    const session = await within(60_000, openSession(browser, sb), 'Opening the site');
     blocked = session.blocked;
     for (const [i, s] of sb.scenes.entries()) {
-      const { list, taps: sceneTaps } = await recordScene(session, s, i + 1, work);
+      const { list, taps: sceneTaps } = await within((SCENE_SECONDS + 20) * 1000, recordScene(session, s, i + 1, work), `Scene ${i + 1} ("${s.caption}"). The page may be frozen or very slow;`);
       for (const t of sceneTaps) taps.push(HOOK_SECONDS + i * SCENE_SECONDS + t);
       const file = join(work, `p${i + 1}.mp4`);
       await scene(stills.bg, stills.overlays[i]!, stills.mask, list, file);
       parts.push(file);
     }
   } finally {
-    await browser.close();
+    await closeHard(browser);
   }
-  await card(stills.end, END_SECONDS, join(work, 'p4.mp4'));
-  parts.push(join(work, 'p4.mp4'));
+  await card(stills.end, END_SECONDS, join(work, `p${sb.scenes.length + 1}.mp4`));
+  parts.push(join(work, `p${sb.scenes.length + 1}.mp4`));
 
   const draft = join(work, 'reel.mp4');
   await join_(parts, join(work, 'parts.txt'), draft);
   const silent = join(work, 'silent.mp4');
   await rename(draft, silent);
   const audioNote = opts.silent ? await keepSilent(silent, draft) : await addAudio(silent, draft, TOTAL_SECONDS, { music: opts.music, taps });
-  const notes = await verify(draft, { audio: !opts.silent });
+  const notes = await verify(draft, { audio: !opts.silent, scenes: sb.scenes.length });
   notes.push(`sound: ${audioNote}`);
   const video = join(dir, 'reel.mp4'); // only appears once the checks have passed
   await rename(draft, video);

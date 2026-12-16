@@ -18,6 +18,7 @@ interface Candidate {
   href?: string;
   /** Controls sharing a parent are variations of one feature. */
   group: string;
+  inForm: boolean;
   /** Stable selector, so the Camera can find the control again on a fresh load. */
   target: string;
 }
@@ -133,7 +134,7 @@ function collect(page: Page): Promise<{ candidates: Candidate[]; headings: strin
       if (!groups.has(family)) groups.set(family, groups.size);
       const target = targetFor(el);
       el.setAttribute('data-reporeel', String(i));
-      candidates.push({ selector: `[data-reporeel="${i}"]`, kind, label, sample, href, group: String(groups.get(family)), target });
+      candidates.push({ selector: `[data-reporeel="${i}"]`, kind, label, sample, href, group: String(groups.get(family)), inForm: !!el.closest('form'), target });
       i++;
     }
     const description = clean(document.querySelector('meta[name=description]')?.getAttribute('content'));
@@ -160,7 +161,8 @@ function onScreen(page: Page): Promise<string[]> {
 async function act(page: Page, c: Candidate): Promise<void> {
   const target = page.locator(c.selector);
   if (c.kind === 'input') {
-    await target.fill(c.sample ?? 'Hello', { timeout: 3000 }); // typed, never submitted
+    await target.fill(c.sample ?? 'Hello', { timeout: 3000 });
+    if (!c.inForm) await target.press('Enter'); // outside a form Enter cannot submit anything; inside one it is never pressed
   } else if (c.kind === 'select') {
     const value = await target.evaluate((s: HTMLSelectElement) => [...s.options].find((o) => !o.selected && !o.disabled)?.value);
     if (value !== undefined) await target.selectOption(value, { timeout: 3000 });
@@ -191,7 +193,23 @@ async function greys(lab: Page, png: Buffer): Promise<number[]> {
 
 const differs = (a: number, b: number) => Math.abs(a - b) > 24;
 
-export async function scout(url: string, outDir: string, limit = 20): Promise<Scouted> {
+/** Closes a browser, but never waits for it longer than 4 seconds. */
+export async function closeHard(browser: Browser): Promise<void> {
+  // A page stuck in an endless loop can make close() wait forever; give up on it and move on.
+  await Promise.race([browser.close().catch(() => {}), new Promise<void>((r) => setTimeout(r, 4000))]);
+}
+
+const TRIAL_MS = 25_000;
+const SCOUT_MS = 150_000;
+
+/** Nothing may hang: a trial that takes too long is given up on, and the whole scout has a deadline. */
+export function within<T>(ms: number, work: Promise<T>, what: string): Promise<T> {
+  let timer: NodeJS.Timeout;
+  const late = new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error(`${what} took longer than ${ms / 1000}s`)), ms); });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
+
+export async function scout(url: string, outDir: string, limit = 20, log: (line: string) => void = () => {}): Promise<Scouted> {
   await mkdir(outDir, { recursive: true });
   const browser = await chromium.launch();
   try {
@@ -219,12 +237,21 @@ export async function scout(url: string, outDir: string, limit = 20): Promise<Sc
 
     const trials: Trial[] = [];
     const failed: string[] = [];
+    const startKeys = new Set(candidates.map((c) => `${c.kind}:${c.label}`));
+    /** Controls that only appear after typing something and pressing Enter. */
+    let seed: { base: Candidate; follow: Candidate[] } | undefined;
     const blocked = [...first.blocked];
+    const began = Date.now();
+    log(`scout: ${candidates.length} controls found, ${safe.length} safe to try`);
     for (const [n, candidate] of safe.slice(0, limit).entries()) {
+      if (Date.now() - began > SCOUT_MS) { failed.push(`stopped after ${SCOUT_MS / 1000}s; ${safe.slice(0, limit).length - n} controls not tried`); break; }
       // A fresh load each time, so one tap cannot affect the next.
       let session: Awaited<ReturnType<typeof open>> | undefined;
+      // A page stuck in an endless loop cannot be closed politely, so every trial gets its own browser that can be killed.
+      const trialBrowser = await chromium.launch();
       try {
-        session = await open(browser, url);
+        await within(TRIAL_MS, (async () => {
+        session = await open(trialBrowser, url);
         const { page } = session;
         const now = (await collect(page)).candidates.find((c) => c.kind === candidate.kind && c.label === candidate.label);
         if (!now) throw new Error('not there on a second load');
@@ -249,18 +276,55 @@ export async function scout(url: string, outDir: string, limit = 20): Promise<Sc
         const changed = a.filter((v, i) => !differs(v, idle[i]!) && differs(v, level[i]!)).length / a.length;
         if (chooser) throw new Error('opens a file picker');
         const blank = new Set(b).size < 3;
-        trials.push({ id: String(n), kind: candidate.kind, label: candidate.label, changed: blank ? 0 : changed, print: b, before, after, error, group: candidate.group, target: now.target, sample: now.sample });
+        if (!seed && now.kind === 'input' && !now.inForm && !blank && changed >= 0.004) {
+          const fresh = (await collect(page)).candidates.filter((c) => !startKeys.has(`${c.kind}:${c.label}`) && !isRisky(`${c.label} ${c.href ?? ''}`) && c.kind !== 'input' && c.kind !== 'link');
+          const group = new Set<string>();
+          const follow = fresh.filter((c) => !group.has(c.group) && group.add(c.group)).slice(0, 3);
+          if (follow.length) seed = { base: now, follow };
+        }
+        trials.push({ id: String(n), kind: candidate.kind, label: candidate.label, changed: blank ? 0 : changed, print: b, before, after, error, group: candidate.group, target: now.target, sample: now.sample, enter: now.kind === 'input' && !now.inForm });
+        })(), candidate.label);
       } catch (problem) {
         failed.push(`${candidate.label}: ${(problem as Error).message.split('\n')[0]}`);
       } finally {
-        if (session) {
-          blocked.push(...session.blocked);
-          await session.context.close();
-        }
+        if (session) blocked.push(...session.blocked);
+        await closeHard(trialBrowser);
+      }
+    }
+    for (const [k, follow] of (seed?.follow ?? []).entries()) {
+      const chainBrowser = await chromium.launch();
+      let session: Awaited<ReturnType<typeof open>> | undefined;
+      try {
+        await within(TRIAL_MS + 10_000, (async () => {
+          session = await open(chainBrowser, url);
+          const { page } = session;
+          const base = seed!.base;
+          const input = page.locator(base.target).first();
+          await input.fill(base.sample ?? 'Hello', { timeout: 3000 });
+          await input.press('Enter');
+          await page.waitForTimeout(700);
+          const now = (await collect(page)).candidates.find((c) => c.kind === follow.kind && c.label === follow.label);
+          if (!now) throw new Error('not there after typing');
+          await page.locator(now.selector).scrollIntoViewIfNeeded({ timeout: 3000 });
+          const beforeShot = await page.screenshot();
+          const a = await greys(lab, beforeShot);
+          const idle = await greys(lab, await page.screenshot());
+          await act(page, now);
+          const id = `c${k}`;
+          await writeFile(join(outDir, `${id}-before.png`), beforeShot);
+          const b = await greys(lab, await page.screenshot({ path: join(outDir, `${id}-after.png`) }));
+          const changed = a.filter((v, i) => !differs(v, idle[i]!) && differs(v, b[i]!)).length / a.length;
+          trials.push({ id, kind: follow.kind, label: follow.label, changed: new Set(b).size < 3 ? 0 : changed, print: b, before: `${id}-before.png`, after: `${id}-after.png`, group: `after-${follow.group}`, target: now.target, prelude: { target: base.target, sample: base.sample ?? 'Hello' } });
+        })(), `follow-up "${follow.label}"`);
+      } catch (problem) {
+        failed.push(`after typing, ${follow.label}: ${(problem as Error).message.split('\n')[0]}`);
+      } finally {
+        if (session) blocked.push(...(session as Awaited<ReturnType<typeof open>>).blocked);
+        await closeHard(chainBrowser);
       }
     }
     return { title, headings, description, scrollable, found: candidates.length, skippedAsRisky, blocked, failed, trials };
   } finally {
-    await browser.close();
+    await closeHard(browser);
   }
 }

@@ -18,6 +18,10 @@ export interface Trial {
   target?: string;
   /** Text to type, for text boxes. */
   sample?: string;
+  /** Enter was pressed after typing, in a box outside any form. */
+  enter?: boolean;
+  /** For a follow-up moment: what had to be typed first, to make this control appear. */
+  prelude?: { target: string; sample: string };
 }
 
 const FAILURE = /\b(blocked|denied|unavailable|failed|failure|error|try again|not found|no results|could ?n[o']t|can ?not|can't|first|required|invalid|offline)\b/i;
@@ -83,7 +87,7 @@ export function rank(trials: Trial[], pageTopic: string, count = 3): Pick[] {
 
 import type { Facts } from './repo.ts';
 import type { Scene, Storyboard } from './storyboard.ts';
-import { SCENES } from './storyboard.ts';
+import { MAX_SCENES, MIN_SCENES } from './storyboard.ts';
 import { isRisky } from './safety.ts';
 
 export interface Context {
@@ -91,7 +95,7 @@ export interface Context {
   title: string;
   /** Meta description of the page, if it has one. */
   description?: string;
-  scrollable: boolean;
+  scrollable?: boolean;
   facts?: Facts;
 }
 
@@ -102,6 +106,9 @@ const clip = (s: string, max: number): string => {
   return `${cut.slice(0, cut.lastIndexOf(' ') > max * 0.5 ? cut.lastIndexOf(' ') : cut.length).replace(/[,;:.\- ]+$/, '')}…`;
 };
 
+/** A browser's default value for a box with no label of its own. */
+const meaningless = (label: string) => label.trim().length < 3 || /^(on|off|true|false|yes|no)$/i.test(label.trim());
+
 const prettify = (name: string) => name.replace(/[-_.]+/g, ' ').replace(/\b[a-z]/g, (c) => c.toUpperCase());
 
 const safeText = (s: string | undefined) => {
@@ -111,28 +118,29 @@ const safeText = (s: string | undefined) => {
 
 /** Turns the best moments into a storyboard. Every word on screen comes from the repo or the page. */
 export function toStoryboard(picks: Pick[], ctx: Context): Storyboard {
-  const scenes: Scene[] = picks.filter((p) => p.target).slice(0, SCENES).map((p): Scene => {
+  const scenes: Scene[] = picks.filter((p) => p.target).slice(0, MAX_SCENES).map((p): Scene => {
     const label = clip(p.label, 30);
     const typing = p.kind === 'input';
+    if (p.prelude) {
+      return {
+        caption: p.kind === 'toggle' ? (meaningless(p.label) ? 'Then tick the checkbox' : `Then tick “${clip(p.label, 26)}”`) : `Then tap “${clip(p.label, 28)}”`,
+        why: `${p.reason}; appears only after typing and pressing Enter; score ${p.score}`,
+        fresh: true,
+        steps: [{ do: 'type', target: p.prelude.target, text: safeText(p.prelude.sample).slice(0, 5).trim() || 'Hi', enter: true }, { do: 'tap', target: p.target! }],
+      };
+    }
     return {
-      caption: typing ? `Type in “${label}”` : `Tap “${label}”`,
+      caption: typing ? `Type in “${label}”` : p.kind === 'toggle' && meaningless(p.label) ? 'Tap the checkbox' : `Tap “${label}”`,
       why: `${p.reason}; score ${p.score}`,
       fresh: true,
       steps: typing
-        ? [{ do: 'type', target: p.target!, text: safeText(p.sample) }, { do: 'wait', ms: 1000 }]
+        ? [{ do: 'type', target: p.target!, text: safeText(p.sample), ...(p.enter ? { enter: true } : {}) }, { do: 'wait', ms: 1000 }]
         : [{ do: 'tap', target: p.target! }, { do: 'wait', ms: 1200 }],
     };
   });
-  const real = scenes.length;
-  if (real < 2) {
-    throw new Error(`RepoReel found only ${real} moment(s) on ${ctx.url} where tapping something clearly changes the screen, and a reel needs at least 2. `
-      + 'The site may need a login, may be mostly text, or may only react to typing or dragging. Nothing was rendered, because a thin reel would not be worth posting.');
-  }
-  const scrolls = [{ caption: 'Scroll through the page', by: 650 }, { caption: 'Keep scrolling', by: 650 }];
-  while (scenes.length < SCENES) {
-    if (!ctx.scrollable) throw new Error(`RepoReel found only ${real} usable moments on ${ctx.url} and the page is too short to scroll. Nothing was rendered.`);
-    const s = scrolls[scenes.length - real]!;
-    scenes.push({ caption: s.caption, why: 'filler: fewer than 3 tappable moments were found, so the page is scrolled instead', fresh: scenes.length === real, steps: [{ do: 'scroll', by: s.by }, { do: 'wait', ms: 600 }] });
+  if (scenes.length < MIN_SCENES) {
+    throw new Error(`RepoReel found only ${scenes.length} moment(s) on ${ctx.url} where an action clearly shows what the product does, and a reel needs at least ${MIN_SCENES}. `
+      + 'The site may need a login, may be mostly text, or may only react to dragging. Nothing was rendered: padding the video with filler would misrepresent the product.');
   }
 
   const f = ctx.facts;

@@ -203,7 +203,7 @@ const TRIAL_MS = 25_000;
 const SCOUT_MS = 150_000;
 
 /** Nothing may hang: a trial that takes too long is given up on, and the whole scout has a deadline. */
-function within<T>(ms: number, work: Promise<T>, what: string): Promise<T> {
+export function within<T>(ms: number, work: Promise<T>, what: string): Promise<T> {
   let timer: NodeJS.Timeout;
   const late = new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error(`${what} took longer than ${ms / 1000}s`)), ms); });
   return Promise.race([work, late]).finally(() => clearTimeout(timer));

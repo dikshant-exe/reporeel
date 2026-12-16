@@ -14,6 +14,12 @@ Updated at the end of each milestone. "Tested" means an automated test or a run 
 ## Partly tested
 - Link to video on one real repo (`GoogleChromeLabs/squoosh`) on a GitHub runner: it ran and passed its own checks, but the video itself was not watched, and the picks were three near-identical sample images.
 - Enter-key typing: implemented and unit-tested, not yet seen working on a real site.
+- Real run on `tastejs/todomvc` (GitHub runner): found the site, explored 22 controls, rendered, and then the final checks refused the video ("Scene 1 looks blank at 5s"). So the safety gate works, but I do not yet know whether the page really was blank or the blank-check is wrong for light, mostly-white pages. Needs someone to open the run's `scout/*.png` artifact.
+
+## Bugs found by real runs and fixed in this milestone
+- http to https redirect was treated as leaving the site.
+- The repo's website link was fetched without a private-address check.
+- A stuck page made the whole run hang for 30 minutes with no output (browser would not close). Now: one throwaway browser per trial, 4s close limit, 25s trial limit, 150s explore limit, 10 minute hard stop.
 
 ## Unverified
 - Anything about how the audio sounds (only levels are measured).

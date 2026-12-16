@@ -39,6 +39,9 @@ if (process.argv[1]?.endsWith('cli.ts') && process.argv[2] === 'reel') {
   const flag = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
   const input = args[0];
   if (!input || input.startsWith('--')) throw new Error('Usage: npm run reel -- <github repo link or live site link> [--out <folder>] [--music <file>] [--silent]');
+  // Last line of defence: no run may go on for ever, whatever the browser does.
+  const watchdog = setTimeout(() => { console.error('FAILED: RepoReel gave up after 10 minutes without finishing.'); process.exit(1); }, 600_000);
+  watchdog.unref();
   try {
     const done = await reel(input, flag('--out') ?? 'out/reel', { music: flag('--music'), silent: args.includes('--silent'), allowLocal: args.includes('--allow-local') });
     console.log([...done.story, '', `Video: ${done.video}`, `Thumbnail: ${done.thumbnail}`, `Caption: ${done.caption}`, `Storyboard (edit it and run "npm run render"): ${done.storyboard}`, ...done.notes.map((n) => `- ${n}`)].join('\n'));
@@ -46,6 +49,7 @@ if (process.argv[1]?.endsWith('cli.ts') && process.argv[2] === 'reel') {
     console.error(`FAILED: ${(error as Error).message}`);
     process.exitCode = 1;
   }
+  process.exit(process.exitCode ?? 0); // an abandoned browser must not keep the process alive
 } else if (process.argv[1]?.endsWith('cli.ts') && process.argv[2] === 'render') {
   // render <storyboard.json> [--url <link>] [--out <folder>] [--serve <folder>]
   const args = process.argv.slice(3);

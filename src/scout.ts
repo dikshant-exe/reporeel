@@ -193,6 +193,12 @@ async function greys(lab: Page, png: Buffer): Promise<number[]> {
 
 const differs = (a: number, b: number) => Math.abs(a - b) > 24;
 
+/** Closes a browser, but never waits for it longer than 4 seconds. */
+export async function closeHard(browser: Browser): Promise<void> {
+  // A page stuck in an endless loop can make close() wait forever; give up on it and move on.
+  await Promise.race([browser.close().catch(() => {}), new Promise<void>((r) => setTimeout(r, 4000))]);
+}
+
 const TRIAL_MS = 25_000;
 const SCOUT_MS = 150_000;
 
@@ -238,9 +244,11 @@ export async function scout(url: string, outDir: string, limit = 20, log: (line:
       if (Date.now() - began > SCOUT_MS) { failed.push(`stopped after ${SCOUT_MS / 1000}s; ${safe.slice(0, limit).length - n} controls not tried`); break; }
       // A fresh load each time, so one tap cannot affect the next.
       let session: Awaited<ReturnType<typeof open>> | undefined;
+      // A page stuck in an endless loop cannot be closed politely, so every trial gets its own browser that can be killed.
+      const trialBrowser = await chromium.launch();
       try {
         await within(TRIAL_MS, (async () => {
-        session = await open(browser, url);
+        session = await open(trialBrowser, url);
         const { page } = session;
         const now = (await collect(page)).candidates.find((c) => c.kind === candidate.kind && c.label === candidate.label);
         if (!now) throw new Error('not there on a second load');
@@ -270,14 +278,12 @@ export async function scout(url: string, outDir: string, limit = 20, log: (line:
       } catch (problem) {
         failed.push(`${candidate.label}: ${(problem as Error).message.split('\n')[0]}`);
       } finally {
-        if (session) {
-          blocked.push(...session.blocked);
-          await session.context.close();
-        }
+        if (session) blocked.push(...session.blocked);
+        await closeHard(trialBrowser);
       }
     }
     return { title, headings, description, scrollable, found: candidates.length, skippedAsRisky, blocked, failed, trials };
   } finally {
-    await browser.close();
+    await closeHard(browser);
   }
 }

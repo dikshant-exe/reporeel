@@ -106,6 +106,9 @@ const clip = (s: string, max: number): string => {
   return `${cut.slice(0, cut.lastIndexOf(' ') > max * 0.5 ? cut.lastIndexOf(' ') : cut.length).replace(/[,;:.\- ]+$/, '')}…`;
 };
 
+/** A browser's default value for a box with no label of its own. */
+const meaningless = (label: string) => label.trim().length < 3 || /^(on|off|true|false|yes|no)$/i.test(label.trim());
+
 const prettify = (name: string) => name.replace(/[-_.]+/g, ' ').replace(/\b[a-z]/g, (c) => c.toUpperCase());
 
 const safeText = (s: string | undefined) => {
@@ -120,14 +123,14 @@ export function toStoryboard(picks: Pick[], ctx: Context): Storyboard {
     const typing = p.kind === 'input';
     if (p.prelude) {
       return {
-        caption: `Then tap “${clip(p.label, 28)}”`,
+        caption: p.kind === 'toggle' ? (meaningless(p.label) ? 'Then tick the checkbox' : `Then tick “${clip(p.label, 26)}”`) : `Then tap “${clip(p.label, 28)}”`,
         why: `${p.reason}; appears only after typing and pressing Enter; score ${p.score}`,
         fresh: true,
         steps: [{ do: 'type', target: p.prelude.target, text: safeText(p.prelude.sample).slice(0, 5).trim() || 'Hi', enter: true }, { do: 'tap', target: p.target! }],
       };
     }
     return {
-      caption: typing ? `Type in “${label}”` : `Tap “${label}”`,
+      caption: typing ? `Type in “${label}”` : p.kind === 'toggle' && meaningless(p.label) ? 'Tap the checkbox' : `Tap “${label}”`,
       why: `${p.reason}; score ${p.score}`,
       fresh: true,
       steps: typing

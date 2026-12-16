@@ -76,3 +76,9 @@ test('the audio is present, in range, and never louder than full scale', async (
   assert.ok(mean > -35 && mean < -10, `mean ${mean}`);
   assert.ok(max < -0.5, `peak ${max}`);
 });
+
+test('a checkbox with no real label is not captioned with its default value', () => {
+  const sb = toStoryboard([pick('New task', 'input'), { ...pick('on', 'toggle'), prelude: { target: '#new', sample: 'Hello' } }], { url: 'https://x.dev/', title: 'T', facts });
+  assert.equal(sb.scenes[1]!.caption, 'Then tick the checkbox');
+  assert.doesNotThrow(() => validate(sb));
+});

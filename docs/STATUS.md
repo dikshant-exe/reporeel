@@ -14,7 +14,8 @@ Updated at the end of each milestone. "Tested" means an automated test or a run 
 ## Partly tested
 - Link to video on one real repo (`GoogleChromeLabs/squoosh`) on a GitHub runner: it ran and passed its own checks, but the video itself was not watched, and the picks were three near-identical sample images.
 - Enter-key typing: implemented and unit-tested, not yet seen working on a real site.
-- Real run on `tastejs/todomvc` (GitHub runner): found the site, explored 22 controls, rendered, and then the final checks refused the video ("Scene 1 looks blank at 5s"). So the safety gate works, but I do not yet know whether the page really was blank or the blank-check is wrong for light, mostly-white pages. Needs someone to open the run's `scout/*.png` artifact.
+- Real run on `todomvc.com/examples/vue/dist/` (GitHub runner): typed an item, pressed Enter, found the checkbox that appeared, rendered a 15s two-scene video and passed every automated check (size, length, not blank, screen moves, audio levels). The video itself has not been watched by me; the checkbox caption said `on` (fixed afterwards, see tests).
+- Real run on `tastejs/todomvc` (the index page, GitHub runner): found the site, explored 22 controls, rendered, and then the final checks refused the video ("Scene 1 looks blank at 5s"). So the safety gate works, but I do not yet know whether the page really was blank or the blank-check is wrong for light, mostly-white pages. Needs someone to open the run's `scout/*.png` artifact.
 
 ## Bugs found by real runs and fixed in this milestone
 - http to https redirect was treated as leaving the site.

@@ -43,7 +43,7 @@ if (process.argv[1]?.endsWith('cli.ts') && process.argv[2] === 'reel') {
   const watchdog = setTimeout(() => { console.error('FAILED: RepoReel gave up after 10 minutes without finishing.'); process.exit(1); }, 600_000);
   watchdog.unref();
   try {
-    const done = await reel(input, flag('--out') ?? 'out/reel', { music: flag('--music'), silent: args.includes('--silent'), allowLocal: args.includes('--allow-local') });
+    const done = await reel(input, flag('--out') ?? 'out/reel', { music: flag('--music'), silent: args.includes('--silent'), allowLocal: args.includes('--allow-local'), onStage: (s, d) => console.error(`@@stage ${s}${d ? ` ${d}` : ''}`) });
     console.log([...done.story, '', `Video: ${done.video}`, `Thumbnail: ${done.thumbnail}`, `Caption: ${done.caption}`, `Storyboard (edit it and run "npm run render"): ${done.storyboard}`, ...done.notes.map((n) => `- ${n}`)].join('\n'));
   } catch (error) {
     console.error(`FAILED: ${(error as Error).message}`);

@@ -27,5 +27,10 @@ Updated at the end of each milestone. "Tested" means an automated test or a run 
 - DNS rebinding between the check and Chromium's own lookup.
 - Real sites other than the one above.
 
+## Website and backend (branch product-m2)
+Tested (automated, with a stand-in engine used only inside the tests): job lifecycle queued to done and failed, file downloads with Range requests, only whitelisted files served, refusal of private-network and malformed links, rate limit, queue cap, delete, 24-hour sweep, crash recovery, security headers, all pages return 200 and unknown pages return the 404 page.
+Verified on GitHub (workflow `Website end to end`): the real server started, a link was POSTed to the API, the real engine made a video (todomvc Vue example), real stages were reported, and the MP4 downloaded through the API was probed as 1080x1920 h264 plus aac. Home page screenshotted at desktop and phone width: no sideways scroll, mobile menu fixed afterwards.
+Not yet verified: the job, history, docs and legal pages in a real browser (screenshots), the video preview playing in a browser, and the quality of the video itself (nobody has watched it).
+
 ## Not built yet
-Website, backend, queue, database, accounts, voice, templates, other aspect ratios, zoom, legal pages, SEO. See `docs/ARCHITECTURE.md`.
+Accounts and sign-in, voice narration, templates, other aspect ratios, zoom, a public deployment, monitoring, other aspect ratios, zoom, sitemap and structured data. See `docs/ARCHITECTURE.md`.

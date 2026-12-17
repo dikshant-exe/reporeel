@@ -25,6 +25,7 @@ export interface AppOptions {
 const FILES: Record<string, string> = {
   'reel.mp4': 'video/mp4', 'thumbnail.png': 'image/png', 'caption.txt': 'text/plain; charset=utf-8',
   'storyboard.json': 'application/json', 'story.txt': 'text/plain; charset=utf-8',
+  'captions.srt': 'application/x-subrip', 'captions.vtt': 'text/vtt',
 };
 const PAGES: Record<string, string> = { '/': 'index.html', '/job': 'job.html', '/history': 'history.html', '/docs': 'docs.html', '/terms': 'terms.html', '/privacy': 'privacy.html' };
 const STATIC: Record<string, string> = { '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.txt': 'text/plain', '.xml': 'application/xml' };
@@ -92,7 +93,16 @@ export function createApp(opts: AppOptions): { server: Server; db: Db; worker: W
 
       if (path === '/api/jobs' && req.method === 'POST') {
         let link = '';
-        try { link = String((JSON.parse(await readBody(req)) as { link?: unknown }).link ?? '').trim(); } catch { return json(res, 400, { error: 'Send a link.' }); }
+        let style = '';
+        let music = '';
+        try {
+          const body = JSON.parse(await readBody(req)) as { link?: unknown; style?: unknown; music?: unknown };
+          link = String(body.link ?? '').trim();
+          style = body.style === undefined || body.style === '' ? '' : String(body.style);
+          music = body.music === undefined || body.music === '' ? '' : String(body.music);
+        } catch { return json(res, 400, { error: 'Send a link.' }); }
+        if (style && !['cinematic', 'clean', 'minimal'].includes(style)) return json(res, 400, { error: 'Style must be cinematic, clean or minimal.' });
+        if (music && !['calm', 'upbeat', 'off'].includes(music)) return json(res, 400, { error: 'Music must be calm, upbeat or off.' });
         if (!link || link.length > 300) return json(res, 400, { error: 'Paste a GitHub repository link or a website link.' });
         if (!parseRepo(link)) {
           try { if (!opts.allowLocalLinks) await assertPublicUrl(link); } catch (e) { return json(res, 400, { error: (e as Error).message }); }
@@ -101,7 +111,7 @@ export function createApp(opts: AppOptions): { server: Server; db: Db; worker: W
         if (db.countSince(owner, Date.now() - 3600_000) >= perHour) return json(res, 429, { error: `You can make ${perHour} videos an hour. Try again later.` });
         if (db.waiting() >= maxWaiting) return json(res, 503, { error: 'RepoReel is busy right now. Try again in a few minutes.' });
         const id = randomBytes(12).toString('base64url');
-        db.add({ id, link, owner });
+        db.add({ id, link, owner, options: JSON.stringify({ ...(style ? { style } : {}), ...(music ? { music } : {}) }) });
         worker.poke();
         return json(res, 202, view(id));
       }

@@ -20,6 +20,8 @@ export interface Job {
   attempts: number;
   /** Plain-text lines describing what RepoReel found and decided. */
   story: string;
+  /** Chosen settings, as JSON: style, music. */
+  options: string;
 }
 
 export class Db {
@@ -32,9 +34,10 @@ export class Db {
       error text not null default '', owner text not null, created integer not null, started integer not null default 0,
       finished integer not null default 0, attempts integer not null default 0, story text not null default '');
       create index if not exists jobs_status on jobs(status, created);`);
+    try { this.db.exec("alter table jobs add column options text not null default '{}'"); } catch { /* already there */ }
   }
-  add(job: Pick<Job, 'id' | 'link' | 'owner'>): void {
-    this.db.prepare('insert into jobs (id, link, status, owner, created) values (?, ?, ?, ?, ?)').run(job.id, job.link, 'queued', job.owner, Date.now());
+  add(job: Pick<Job, 'id' | 'link' | 'owner'> & { options?: string }): void {
+    this.db.prepare('insert into jobs (id, link, status, owner, created, options) values (?, ?, ?, ?, ?, ?)').run(job.id, job.link, 'queued', job.owner, Date.now(), job.options ?? '{}');
   }
   get(id: string): Job | undefined {
     return this.db.prepare('select * from jobs where id = ?').get(id) as unknown as Job | undefined;

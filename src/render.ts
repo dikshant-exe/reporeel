@@ -4,7 +4,8 @@ import { join, resolve } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { openSession, recordScene } from './camera.ts';
-import { addAudio, keepSilent } from './audio.ts';
+import { addAudio, keepSilent, type Mood } from './audio.ts';
+import { subtitles } from './subtitles.ts';
 import { closeHard, within } from './scout.ts';
 import { card, END_SECONDS, HOOK_SECONDS, join_, renderStills, scene } from './editor.ts';
 import { SCENE_SECONDS, totalSeconds, validate, type Storyboard } from './storyboard.ts';
@@ -23,7 +24,7 @@ async function needFfmpeg(): Promise<void> {
   }
 }
 
-export interface RenderOptions { music?: string; silent?: boolean }
+export interface RenderOptions { music?: string; mood?: Mood; silent?: boolean }
 
 export async function render(input: unknown, outDir: string, opts: RenderOptions = {}): Promise<Delivered> {
   const sb: Storyboard = validate(input);
@@ -31,7 +32,7 @@ export async function render(input: unknown, outDir: string, opts: RenderOptions
   const dir = resolve(outDir);
   const work = join(dir, 'work');
   // Old results go first, so a failed run can never leave an earlier video that looks like this one's.
-  await Promise.all(['reel.mp4', 'thumbnail.png', 'caption.txt'].map((f) => rm(join(dir, f), { force: true })));
+  await Promise.all(['reel.mp4', 'thumbnail.png', 'caption.txt', 'captions.srt', 'captions.vtt'].map((f) => rm(join(dir, f), { force: true })));
   await rm(work, { recursive: true, force: true });
   await mkdir(work, { recursive: true });
   await writeFile(join(dir, 'storyboard.json'), JSON.stringify(sb, null, 2));
@@ -68,7 +69,7 @@ export async function render(input: unknown, outDir: string, opts: RenderOptions
   await join_(parts, join(work, 'parts.txt'), draft);
   const silent = join(work, 'silent.mp4');
   await rename(draft, silent);
-  const audioNote = opts.silent ? await keepSilent(silent, draft) : await addAudio(silent, draft, TOTAL_SECONDS, { music: opts.music, taps });
+  const audioNote = opts.silent ? await keepSilent(silent, draft) : await addAudio(silent, draft, TOTAL_SECONDS, { music: opts.music, mood: opts.mood, taps });
   const notes = await verify(draft, { audio: !opts.silent, scenes: sb.scenes.length });
   notes.push(`sound: ${audioNote}`);
   const video = join(dir, 'reel.mp4'); // only appears once the checks have passed
@@ -77,6 +78,9 @@ export async function render(input: unknown, outDir: string, opts: RenderOptions
 
   const thumbnail = join(dir, 'thumbnail.png');
   await run('ffmpeg', ['-y', '-hide_banner', '-v', 'error', '-ss', String(HOOK_SECONDS + 3.2), '-i', video, '-frames:v', '1', thumbnail]);
+  const subs = subtitles(sb);
+  await writeFile(join(dir, 'captions.srt'), subs.srt);
+  await writeFile(join(dir, 'captions.vtt'), subs.vtt);
   const caption = join(dir, 'caption.txt');
   await writeFile(caption, `${sb.postCaption}\n`);
   notes.push(`total ${TOTAL_SECONDS}s`);

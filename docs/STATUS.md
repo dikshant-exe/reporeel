@@ -34,7 +34,8 @@ Not yet verified: the job, history, docs and legal pages in a real browser (scre
 
 ## Video look (branch product-m4)
 Done and looked at (demo app frames): larger phone, smooth zoom in around the tapped spot and back out, first card shows the real app under the title. Suite 52/52.
-Not done: separate templates (cinematic, minimal and so on), 16:9 and 1:1, animated captions, cursor styles, transitions between scenes.
+Options (branch product-m5): three looks (cinematic, clean light, minimal black) and two music moods (calm, upbeat) or silent, chosen on the site and carried through the API and worker; SRT and VTT subtitles timed to the video. Frames of all three looks were viewed; the moods were rendered and level-checked but not listened to. Suite 56/56.
+Not done: 16:9 and 1:1, animated captions, cursor styles, transitions between scenes, narration (voice), logo and brand colours, custom intro/outro text, duration choice, languages.
 
 ## Not built yet
 Accounts and sign-in, voice narration, templates, other aspect ratios, zoom, a public deployment, monitoring, other aspect ratios, zoom, sitemap and structured data. See `docs/ARCHITECTURE.md`.

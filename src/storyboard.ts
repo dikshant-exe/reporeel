@@ -26,7 +26,12 @@ export interface Storyboard {
   /** Suggested text to post with the video. */
   postCaption: string;
   accent?: string;
+  /** The look: dark and glowing, light and clean, or plain black. */
+  style?: Style;
 }
+
+export type Style = 'cinematic' | 'clean' | 'minimal';
+export const STYLES: Style[] = ['cinematic', 'clean', 'minimal'];
 
 export const MIN_SCENES = 2;
 export const MAX_SCENES = 3;
@@ -96,6 +101,7 @@ export function validate(input: unknown): Storyboard {
     if (st.do === 'type' && /[\x00-\x1f\x7f]/.test(st.text)) fail('a typed text', 'must not contain line breaks or control characters, because Enter would submit a form.');
     if (st.do === 'type' && isRisky(st.text)) fail('a typed text', `"${st.text}" looks like a command. Typed text is only for show.`);
   }
+  if (sb.style !== undefined && !STYLES.includes(sb.style as Style)) fail('style', `must be one of ${STYLES.join(', ')}.`);
   const accent = sb.accent === undefined ? undefined : text(sb.accent, 'accent', 9);
   if (accent && !/^#[0-9a-f]{6}$/i.test(accent)) fail('accent', 'must look like #7c5cff.');
   return {
@@ -106,5 +112,6 @@ export function validate(input: unknown): Storyboard {
     end: { text: text(end.text, 'end text', 40), link: text(end.link, 'end link', 60) },
     postCaption: text(sb.postCaption, 'postCaption', 600),
     accent,
+    ...(sb.style ? { style: sb.style as Style } : {}),
   };
 }

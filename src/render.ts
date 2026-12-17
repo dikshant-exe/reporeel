@@ -37,22 +37,25 @@ export async function render(input: unknown, outDir: string, opts: RenderOptions
   await writeFile(join(dir, 'storyboard.json'), JSON.stringify(sb, null, 2));
 
   const TOTAL_SECONDS = totalSeconds(sb.scenes.length, HOOK_SECONDS, END_SECONDS);
-  const stills = await renderStills(sb, work);
+  const startShot = join(work, 'start.png');
   const parts: string[] = [];
   const taps: number[] = [];
-  await card(stills.hook, HOOK_SECONDS, join(work, 'p0.mp4'));
-  parts.push(join(work, 'p0.mp4'));
 
   const browser = await chromium.launch();
   let blocked: string[] = [];
+  let stills!: Awaited<ReturnType<typeof renderStills>>;
   try {
     const session = await within(60_000, openSession(browser, sb), 'Opening the site');
     blocked = session.blocked;
+    await session.page.screenshot({ path: startShot }); // real footage for the first card
+    stills = await renderStills(sb, work, startShot);
+    await card(stills.hook, HOOK_SECONDS, join(work, 'p0.mp4'));
+    parts.push(join(work, 'p0.mp4'));
     for (const [i, s] of sb.scenes.entries()) {
-      const { list, taps: sceneTaps } = await within((SCENE_SECONDS + 20) * 1000, recordScene(session, s, i + 1, work), `Scene ${i + 1} ("${s.caption}"). The page may be frozen or very slow;`);
+      const { list, taps: sceneTaps, focus } = await within((SCENE_SECONDS + 20) * 1000, recordScene(session, s, i + 1, work), `Scene ${i + 1} ("${s.caption}"). The page may be frozen or very slow;`);
       for (const t of sceneTaps) taps.push(HOOK_SECONDS + i * SCENE_SECONDS + t);
       const file = join(work, `p${i + 1}.mp4`);
-      await scene(stills.bg, stills.overlays[i]!, stills.mask, list, file);
+      await scene(stills.bg, stills.overlays[i]!, stills.mask, list, file, focus);
       parts.push(file);
     }
   } finally {

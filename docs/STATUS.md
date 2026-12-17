@@ -32,5 +32,9 @@ Tested (automated, with a stand-in engine used only inside the tests): job lifec
 Verified on GitHub (workflow `Website end to end`): the real server started, a link was POSTed to the API, the real engine made a video (todomvc Vue example), real stages were reported, and the MP4 downloaded through the API was probed as 1080x1920 h264 plus aac. Home page screenshotted at desktop and phone width: no sideways scroll, mobile menu fixed afterwards.
 Not yet verified: the job, history, docs and legal pages in a real browser (screenshots), the video preview playing in a browser, and the quality of the video itself (nobody has watched it).
 
+## Video look (branch product-m4)
+Done and looked at (demo app frames): larger phone, smooth zoom in around the tapped spot and back out, first card shows the real app under the title. Suite 52/52.
+Not done: separate templates (cinematic, minimal and so on), 16:9 and 1:1, animated captions, cursor styles, transitions between scenes.
+
 ## Not built yet
 Accounts and sign-in, voice narration, templates, other aspect ratios, zoom, a public deployment, monitoring, other aspect ratios, zoom, sitemap and structured data. See `docs/ARCHITECTURE.md`.

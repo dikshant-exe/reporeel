@@ -21,7 +21,7 @@ button.ghost,a.ghost{padding:10px 16px;border-radius:12px;border:1.5px solid var
 section{padding:40px 0}h2{font-size:clamp(26px,4vw,36px);letter-spacing:-.02em;margin:0 0 20px}
 .grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:22px}.card h3{margin:0 0 8px;font-size:19px}.card p{margin:0;color:var(--mute)}
-.steps{counter-reset:s;display:grid;gap:14px}.steps li{list-style:none;counter-increment:s;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px 20px 18px 64px;position:relative}
+.steps{counter-reset:s;display:grid;gap:14px;padding:0;margin:0}.steps li{list-style:none;counter-increment:s;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px 20px 18px 64px;position:relative}
 .steps li::before{content:counter(s);position:absolute;left:18px;top:16px;width:32px;height:32px;border-radius:50%;background:var(--accent);color:#fff;display:grid;place-items:center;font-weight:800}
 .steps strong{display:block}.steps span{color:var(--mute)}
 details{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 18px;margin-bottom:10px}summary{cursor:pointer;font-weight:700}details p{color:var(--mute);margin:10px 0 0}
@@ -39,3 +39,4 @@ video{width:100%;max-width:340px;border-radius:18px;background:#000;aspect-ratio
 .prose{max-width:720px;padding-bottom:60px}.prose h2{margin-top:34px;font-size:26px}.prose code,.prose pre{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:2px 6px}.prose pre{padding:14px;overflow:auto}
 .list{display:grid;gap:12px;padding:0;list-style:none}.list li{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 18px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center}
 .tag{font-size:13px;padding:3px 10px;border-radius:99px;border:1px solid var(--line);color:var(--mute)}
+@media(max-width:560px){header.top{flex-wrap:wrap;gap:6px}nav{display:flex;gap:16px;flex-wrap:nowrap;white-space:nowrap}nav a{margin-left:0;font-size:15px}form.go button.cta{width:100%}.hero{padding-top:30px}}

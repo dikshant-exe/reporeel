@@ -32,7 +32,7 @@ try {
   writeFileSync(file, Buffer.from(await video.arrayBuffer()));
   const probe = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,width,height,duration', '-of', 'csv=p=0', file]).toString();
   console.log(`downloaded video:\n${probe}`);
-  if (!probe.includes('h264,1080,1920') || !probe.includes('aac')) fail('downloaded file is not the expected 1080x1920 h264 + aac video');
+  if (!/h264,video,1080,1920,/.test(probe) || !/aac,audio,/.test(probe)) fail('downloaded file is not the expected 1080x1920 h264 + aac video');
   const rest = await Promise.all(['thumbnail.png', 'caption.txt', 'storyboard.json'].map((f) => fetch(`${base}/api/jobs/${id}/files/${f}`).then((r) => r.status)));
   if (rest.some((s) => s !== 200)) fail(`extra files not downloadable: ${rest}`);
   console.log('E2E OK: link in, progress reported, video downloaded and inspected');

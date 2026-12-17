@@ -4,10 +4,11 @@ import { toStoryboard, rank } from './director.ts';
 import { fetchFacts, parseRepo, resolveTarget, type Facts } from './repo.ts';
 import { render, type Delivered, type RenderOptions } from './render.ts';
 import { scout } from './scout.ts';
+import type { Style } from './storyboard.ts';
 import { finalUrl } from './netguard.ts';
 import { serve } from './serve.ts';
 
-export interface ReelOptions extends RenderOptions { /** Called as each real stage of the work begins. */ onStage?: (stage: Stage, detail?: string) => void; facts?: Facts; /** For development only: lets a link on this computer through. */ allowLocal?: boolean }
+export interface ReelOptions extends RenderOptions { /** Called as each real stage of the work begins. */ onStage?: (stage: Stage, detail?: string) => void; facts?: Facts; style?: Style; /** For development only: lets a link on this computer through. */ allowLocal?: boolean }
 
 export type Stage = 'checking' | 'reading' | 'finding' | 'exploring' | 'planning' | 'filming' | 'done';
 
@@ -49,7 +50,7 @@ export async function reel(input: string, outDir: string, opts: ReelOptions = {}
     const picks = rank(found.trials, `${found.title} ${found.headings.join(' ')}`);
     story.push(`Explored ${found.trials.length} of ${found.found} controls; picked ${picks.length} moment(s): ${picks.map((p) => `${p.kind} "${p.label}"`).join(', ') || 'none'}`);
     stage('planning');
-    const sb = toStoryboard(picks, { url, title: found.title, description: found.description, scrollable: found.scrollable, facts });
+    const sb = { ...toStoryboard(picks, { url, title: found.title, description: found.description, scrollable: found.scrollable, facts }), ...(opts.style ? { style: opts.style } : {}) };
     story.push(...sb.scenes.map((s, i) => `Scene ${i + 1}: ${s.caption} -> ${s.steps.map((st) => (st.do === 'wait' ? 'wait' : `${st.do} ${'target' in st ? st.target : ''}`)).join(', ')}`));
     console.error(story.slice(-sb.scenes.length - 1).join('\n'));
     stage('filming');

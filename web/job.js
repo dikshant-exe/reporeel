@@ -14,7 +14,7 @@
       root.className = 'job ready';
       var base = '/api/jobs/' + j.id + '/files/';
       root.innerHTML = '<div><video controls playsinline preload="metadata" poster="' + base + 'thumbnail.png" src="' + base + 'reel.mp4"></video></div>' +
-        '<div><h2>Your video is ready</h2><div class="row"><a class="cta" href="' + base + 'reel.mp4" download="reel.mp4">Download MP4</a><a class="ghost" href="' + base + 'thumbnail.png" download>Thumbnail</a><a class="ghost" href="' + base + 'storyboard.json" download>Storyboard</a><a class="ghost" href="' + base + 'caption.txt" download>Caption</a></div>' +
+        '<div><h2>Your video is ready</h2><div class="row"><a class="cta" href="' + base + 'reel.mp4" download="reel.mp4">Download MP4</a><a class="ghost" href="' + base + 'thumbnail.png" download>Thumbnail</a><a class="ghost" href="' + base + 'storyboard.json" download>Storyboard</a><a class="ghost" href="' + base + 'caption.txt" download>Caption</a><a class="ghost" href="' + base + 'captions.srt" download>Subtitles (SRT)</a><a class="ghost" href="' + base + 'captions.vtt" download>Subtitles (VTT)</a></div>' +
         '<h3>Suggested post text</h3><div class="box" id="cap">Loading…</div><div class="row"><button class="ghost" id="copy">Copy text</button></div>' +
         '<h3>What RepoReel found and did</h3><div class="box">' + j.story.map(esc).join('\n') + '</div><p class="hint">Files are deleted 24 hours after creation. Download what you need.</p></div>';
       fetch(base + 'caption.txt').then(function (r) { return r.text(); }).then(function (t) { document.getElementById('cap').textContent = t; document.getElementById('copy').onclick = function () { navigator.clipboard.writeText(t); this.textContent = 'Copied'; }; });

@@ -10,6 +10,9 @@
 <form class="go" id="go"><label for="link" class="sr" style="position:absolute;left:-9999px">GitHub repository or website link</label>
 <input id="link" name="link" type="text" inputmode="url" autocomplete="off" placeholder="https://github.com/owner/repo" required maxlength="300">
 <button class="cta" id="btn" type="submit">Make my video</button></form>
+<details class="adv"><summary>Options</summary>
+<div class="opts"><label>Look<select id="style"><option value="">Cinematic (default)</option><option value="clean">Clean light</option><option value="minimal">Minimal black</option></select></label>
+<label>Music<select id="music"><option value="">Calm (default)</option><option value="upbeat">Upbeat</option><option value="off">No music (silent)</option></select></label></div></details>
 <p class="err" id="err" role="alert"></p><p class="hint">Free. No account. Works on public repositories and public sites that need no login.</p></section>
 <section><h2>How it works</h2><ol class="steps">
 <li><strong>It reads the project</strong><span>Description, topics and README from GitHub, and where the live app runs.</span></li>

@@ -139,3 +139,17 @@ test('a job left running by a crash is put back in the line once, then failed', 
   assert.equal(db.get('crashedjob0001')!.status, 'failed');
   db.close();
 });
+
+test('look and music choices are checked and stored with the job', async () => {
+  const { app, base, db } = await (async () => { const b = await boot(); return { ...b, db: b.app.db }; })();
+  try {
+    const bad = await fetch(`${base}/api/jobs`, { method: 'POST', body: JSON.stringify({ link: 'https://github.com/o/r', style: 'neon' }) });
+    assert.equal(bad.status, 400);
+    const bad2 = await fetch(`${base}/api/jobs`, { method: 'POST', body: JSON.stringify({ link: 'https://github.com/o/r', music: 'loud' }) });
+    assert.equal(bad2.status, 400);
+    const ok = await fetch(`${base}/api/jobs`, { method: 'POST', body: JSON.stringify({ link: 'https://github.com/o/r', style: 'clean', music: 'off' }) });
+    assert.equal(ok.status, 202);
+    const { id } = (await ok.json()) as { id: string };
+    assert.deepEqual(JSON.parse(db.get(id)!.options), { style: 'clean', music: 'off' });
+  } finally { await app.close(); }
+});

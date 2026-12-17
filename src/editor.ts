@@ -11,7 +11,7 @@ const run = promisify(execFile);
 export const W = 1080;
 export const H = 1920;
 /** Where the phone screen sits. Text stays out of the top 250px and bottom 400px that Reels and TikTok cover. */
-export const SCREEN = { x: 256, y: 470, w: 568, h: 1229, radius: 64 };
+export const SCREEN = { x: 220, y: 430, w: 640, h: 1384, radius: 72 };
 export const HOOK_SECONDS = 2;
 export const END_SECONDS = 3;
 
@@ -30,8 +30,10 @@ const css = (accent: string) => `
   .sub{margin-top:36px;font-weight:500;font-size:46px;line-height:1.3;color:#ffffffbb}
   .tag{position:absolute;left:0;right:0;bottom:430px;text-align:center;font-weight:700;font-size:34px;letter-spacing:.14em;text-transform:uppercase;color:${accent}}
   .link{margin-top:56px;font-weight:700;font-size:40px;white-space:nowrap;padding:26px 40px;border-radius:999px;background:#ffffff14;border:2px solid #ffffff33}
-  .cap{position:absolute;left:70px;right:70px;top:262px;height:190px;display:flex;align-items:center;justify-content:center;text-align:center;text-wrap:balance;font-weight:800;font-size:68px;line-height:1.08;letter-spacing:-.025em;text-shadow:0 4px 24px #0009}
-  .dots{position:absolute;left:0;right:0;top:1740px;display:flex;justify-content:center;gap:16px}
+  .hooktitle{position:absolute;left:60px;right:60px;top:96px;height:300px;display:flex;flex-direction:column;justify-content:center;text-align:center}
+  .hooktitle .big{font-size:88px}.hooktitle .sub{margin-top:14px;font-size:36px}
+  .cap{position:absolute;left:70px;right:70px;top:228px;height:170px;display:flex;align-items:center;justify-content:center;text-align:center;text-wrap:balance;font-weight:800;font-size:64px;line-height:1.08;letter-spacing:-.025em;text-shadow:0 4px 24px #0009}
+  .dots{position:absolute;left:0;right:0;top:1858px;display:flex;justify-content:center;gap:16px}
   .dots i{width:16px;height:16px;border-radius:99px;background:#ffffff33}
   .dots i.on{width:56px;background:${accent}}
 `;
@@ -51,7 +53,7 @@ const bezel = (accent: string) => {
 };
 
 /** Draws every still the video needs: backdrop, hook, end card and one overlay per scene. */
-export async function renderStills(sb: Storyboard, dir: string): Promise<{ bg: string; mask: string; hook: string; end: string; overlays: string[] }> {
+export async function renderStills(sb: Storyboard, dir: string, startShot?: string): Promise<{ bg: string; mask: string; hook: string; end: string; overlays: string[] }> {
   const accent = sb.accent ?? '#7c5cff';
   const browser = await chromium.launch();
   const out = { bg: join(dir, 'bg.png'), mask: join(dir, 'mask.png'), hook: join(dir, 'hook.png'), end: join(dir, 'end.png'), overlays: [] as string[] };
@@ -67,7 +69,14 @@ export async function renderStills(sb: Storyboard, dir: string): Promise<{ bg: s
     await shoot(page(accent, '', 'bg'), out.bg);
     // White where the phone screen is, black elsewhere: clips the video to the rounded screen.
     await shoot(`<!doctype html><style>html,body{margin:0;background:#000}div{position:absolute;left:${SCREEN.x}px;top:${SCREEN.y}px;width:${SCREEN.w}px;height:${SCREEN.h}px;border-radius:${SCREEN.radius}px;background:#fff}</style><div></div>`, out.mask);
-    await shoot(page(accent, `<div class="center"><div class="big">${esc(sb.hook.title)}</div>${sb.hook.subtitle ? `<div class="sub">${esc(sb.hook.subtitle)}</div>` : ''}</div>`, 'bg'), out.hook);
+    const title = `<div class="big">${esc(sb.hook.title)}</div>${sb.hook.subtitle ? `<div class="sub">${esc(sb.hook.subtitle)}</div>` : ''}`;
+    if (startShot) {
+      // The first card shows the real app under the title, so the viewer sees the product from the first frame.
+      const { x, y, w, h, radius } = SCREEN;
+      await shoot(page(accent, `${bezel(accent)}<img src="file://${startShot}" style="position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${h}px;border-radius:${radius}px;object-fit:cover;object-position:top"><div class="hooktitle">${title}</div>`, 'bg'), out.hook);
+    } else {
+      await shoot(page(accent, `<div class="center">${title}</div>`, 'bg'), out.hook);
+    }
     await shoot(page(accent, `<div class="center"><div class="big" style="font-size:112px">${esc(sb.end.text)}</div><div class="link">${esc(sb.end.link)}</div></div><div class="tag">made with RepoReel</div>`, 'bg'), out.end);
     for (const [n, scene] of sb.scenes.entries()) {
       const file = join(dir, `overlay-${n + 1}.png`);
@@ -88,10 +97,33 @@ export async function card(still: string, seconds: number, file: string): Promis
   await ff(['-loop', '1', '-framerate', '30', '-t', String(seconds), '-i', still, '-vf', `fade=t=in:st=0:d=0.3,fade=t=out:st=${seconds - 0.25}:d=0.25,format=yuv420p`, ...encode, file]);
 }
 
-export async function scene(bg: string, overlay: string, mask: string, clip: string, file: string): Promise<void> {
+export interface Focus {
+  /** Seconds from the start of the scene when the finger lands. */
+  at: number;
+  /** Where it lands, as a share of the phone screen (0 to 1). */
+  fx: number;
+  fy: number;
+}
+
+const ZOOM = 0.34; // zoom in to 1.34x
+
+/** An eased zoom in before the tap and back out near the end of the scene, around the tapped spot. */
+export function zoomExpr(at: number): string {
+  const start = Math.max(0, at - 0.9);
+  const out = SCENE_SECONDS - 0.7;
+  const ease = (p: string) => `(${p}*${p}*(3-2*${p}))`;
+  const pin = `clip((t-${start.toFixed(2)})/0.8,0,1)`;
+  const pout = `clip((t-${out.toFixed(2)})/0.6,0,1)`;
+  return `(1+${ZOOM}*(${ease(pin)}-${ease(pout)}))`;
+}
+
+export async function scene(bg: string, overlay: string, mask: string, clip: string, file: string, focus?: Focus): Promise<void> {
   const { x, y, w, h } = SCREEN;
+  const zoom = focus
+    ? `scale=w='trunc(${w}*${zoomExpr(focus.at)}/2)*2':h='trunc(${h}*${zoomExpr(focus.at)}/2)*2':eval=frame:flags=bilinear,crop=${w}:${h}:x='(iw-${w})*${focus.fx.toFixed(3)}':y='(ih-${h})*${focus.fy.toFixed(3)}'`
+    : `scale=${w}:${h}:flags=lanczos`;
   const filter = [
-    `[1:v]fps=30,scale=${w}:${h}:flags=lanczos,tpad=stop_mode=clone:stop_duration=${SCENE_SECONDS},trim=duration=${SCENE_SECONDS},setpts=PTS-STARTPTS,format=yuva420p[c]`,
+    `[1:v]fps=30,format=yuv420p,${zoom},tpad=stop_mode=clone:stop_duration=${SCENE_SECONDS},trim=duration=${SCENE_SECONDS},setpts=PTS-STARTPTS,format=yuva420p[c]`,
     `[3:v]crop=${w}:${h}:${x}:${y},format=gray[m]`,
     `[c][m]alphamerge[clip]`,
     `[0:v][clip]overlay=${x}:${y}[a]`,

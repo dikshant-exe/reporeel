@@ -1,0 +1,30 @@
+name: Website end to end
+on:
+  workflow_dispatch:
+    inputs:
+      link:
+        description: Link to ask the website for a video of
+        required: false
+  push:
+    paths: [e2e-request.txt, scripts/e2e-server.mjs, .github/workflows/e2e.yml]
+permissions:
+  contents: read
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - run: npx playwright install --with-deps chromium
+      - run: sudo apt-get install -y ffmpeg
+      - name: Ask the real website for a video
+        env:
+          LINK: ${{ inputs.link }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$LINK" ] && [ -f e2e-request.txt ]; then LINK="$(head -n 1 e2e-request.txt | tr -d '\r')"; fi
+          node scripts/e2e-server.mjs ${LINK:+"$LINK"}

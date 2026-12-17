@@ -5,6 +5,7 @@
   "type": "module",
   "engines": { "node": ">=22" },
   "scripts": {
+    "start": "tsx src/server/main.ts",
     "reel": "tsx src/cli.ts reel",
     "pick": "tsx src/cli.ts",
     "render": "tsx src/cli.ts render",

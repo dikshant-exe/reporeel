@@ -27,5 +27,9 @@ Updated at the end of each milestone. "Tested" means an automated test or a run 
 - DNS rebinding between the check and Chromium's own lookup.
 - Real sites other than the one above.
 
+## Website and backend (branch product-m2)
+Tested (automated, with a stand-in engine used only inside the tests): job lifecycle queued to done and failed, file downloads with Range requests, only whitelisted files served, refusal of private-network and malformed links, rate limit, queue cap, delete, 24-hour sweep, crash recovery, security headers, all pages return 200 and unknown pages return the 404 page.
+Not yet verified: the real engine behind the website (the `Website end to end` workflow does this on GitHub), how the pages look and behave in a real browser (no screenshots taken yet), mobile layout.
+
 ## Not built yet
-Website, backend, queue, database, accounts, voice, templates, other aspect ratios, zoom, legal pages, SEO. See `docs/ARCHITECTURE.md`.
+Accounts and sign-in, voice narration, templates, other aspect ratios, zoom, a public deployment, monitoring, other aspect ratios, zoom, sitemap and structured data. See `docs/ARCHITECTURE.md`.

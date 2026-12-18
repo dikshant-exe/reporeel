@@ -1,7 +1,7 @@
 name: Docker image
 on:
   push:
-    paths: [Dockerfile, .dockerignore, package.json, package-lock.json, src/**, web/**, .github/workflows/docker.yml]
+    paths: [scripts/e2e-server.mjs, Dockerfile, .dockerignore, package.json, package-lock.json, src/**, web/**, .github/workflows/docker.yml]
 permissions:
   contents: read
 jobs:
@@ -18,6 +18,15 @@ jobs:
           curl -fs http://127.0.0.1:8080/api/health
           curl -fs http://127.0.0.1:8080/ | grep -q "RepoReel"
           docker exec rr sh -c 'ffmpeg -version | head -1; espeak-ng --version; id -un'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Make a real video through the container (read-only disk, memory and process limits)
+        env:
+          E2E_BASE: http://127.0.0.1:8080
+        run: |
+          sudo apt-get install -y ffmpeg
+          node scripts/e2e-server.mjs https://todomvc.com/examples/vue/dist/
       - name: Container logs
         if: always()
         run: docker logs rr

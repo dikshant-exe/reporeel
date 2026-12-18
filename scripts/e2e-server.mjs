@@ -7,8 +7,9 @@ import { join } from 'node:path';
 
 const link = process.argv[2] ?? 'https://todomvc.com/examples/vue/dist/';
 const port = 8099;
-const base = `http://127.0.0.1:${port}`;
-const server = spawn(process.execPath, ['--import', 'tsx', 'src/server/main.ts'], { env: { ...process.env, PORT: String(port), DATA_DIR: mkdtempSync(join(tmpdir(), 'rr-e2e-')) }, stdio: 'inherit' });
+// With E2E_BASE set, test a server that is already running (for example the Docker container) instead of starting one.
+const base = process.env.E2E_BASE ?? `http://127.0.0.1:${port}`;
+const server = process.env.E2E_BASE ? { kill() {} } : spawn(process.execPath, ['--import', 'tsx', 'src/server/main.ts'], { env: { ...process.env, PORT: String(port), DATA_DIR: mkdtempSync(join(tmpdir(), 'rr-e2e-')) }, stdio: 'inherit' });
 const fail = (m) => { console.error(`E2E FAILED: ${m}`); server.kill(); process.exit(1); };
 try {
   for (let i = 0; ; i++) { try { if ((await fetch(`${base}/api/health`)).ok) break; } catch {} if (i > 60) fail('server did not start'); await new Promise((r) => setTimeout(r, 500)); }

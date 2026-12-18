@@ -10,6 +10,7 @@ const app = createApp({
   trustProxy: process.env.TRUST_PROXY === '1',
   metricsToken: process.env.METRICS_TOKEN,
   secureCookies: process.env.COOKIE_SECURE === '1' ? true : undefined,
+  publicUrl: process.env.PUBLIC_URL,
   perHourSignedIn: Number(process.env.RATE_PER_HOUR_SIGNED_IN ?? 15),
   perMinute: Number(process.env.REQUESTS_PER_MINUTE ?? 300),
   backupEveryHours: Number(process.env.BACKUP_EVERY_HOURS ?? 24),

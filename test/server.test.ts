@@ -156,3 +156,33 @@ test('look and music choices are checked and stored with the job', async () => {
     assert.deepEqual(JSON.parse(db.get(id)!.options), { style: 'clean', music: 'off' });
   } finally { await app.close(); }
 });
+
+test('format and resolution are validated before a job is made', async () => {
+  const { app, base } = await boot();
+  try {
+    for (const bad of [{ format: 'tall' }, { resolution: '4k' }]) {
+      const r = await fetch(`${base}/api/jobs`, { method: 'POST', body: JSON.stringify({ link: 'https://github.com/a/b', ...bad }) });
+      assert.equal(r.status, 400);
+    }
+    const ok = await fetch(`${base}/api/jobs`, { method: 'POST', body: JSON.stringify({ link: 'https://github.com/a/b', format: 'square', resolution: '720' }) });
+    assert.equal(ok.status, 202);
+  } finally { await app.close(); }
+});
+
+test('with a public address set, the site has a sitemap, canonical links and structured data', async () => {
+  const { app, base } = await boot({ publicUrl: 'https://reel.example' });
+  try {
+    const map = await (await fetch(`${base}/sitemap.xml`)).text();
+    assert.match(map, /<loc>https:\/\/reel\.example<\/loc>/);
+    assert.match(await (await fetch(`${base}/robots.txt`)).text(), /Sitemap: https:\/\/reel\.example\/sitemap\.xml/);
+    const home = await (await fetch(`${base}/`)).text();
+    assert.match(home, /<link rel="canonical" href="https:\/\/reel\.example">/);
+    assert.match(home, /application\/ld\+json/);
+    assert.match(await (await fetch(`${base}/docs`)).text(), /canonical" href="https:\/\/reel\.example\/docs"/);
+  } finally { await app.close(); }
+});
+
+test('without a public address there is no sitemap', async () => {
+  const { app, base } = await boot();
+  try { assert.equal((await fetch(`${base}/sitemap.xml`)).status, 404); } finally { await app.close(); }
+});

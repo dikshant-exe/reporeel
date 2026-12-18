@@ -44,5 +44,11 @@ Verified on GitHub: the Docker image builds; started read-only with 3 GB, 2 CPU 
 Not verified: how the voice sounds to a person (clearly synthetic), the sign-in pages and options panel in a browser, playing narration.wav from the site, the video quality by eye on real sites.
 See docs/HARDENING.md for the 20-point checklist.
 
+## Formats, captions, SEO (branch product-m7)
+Built: square (1080x1080) and wide (1920x1080) layouts besides vertical, a 720 size, captions that slide and fade in, `--format` and `--resolution` on the command line, "Shape" and "Quality" in the site options, a sitemap, canonical links and structured data when `PUBLIC_URL` is set.
+Tested: full suite (86 tests at the time) passed apart from one test of mine that caught an odd pixel value in the square layout, fixed and re-run; real renders in square 1080 and wide 720 are checked for size, length, non-blank and moving screen by `verify`.
+Looked at: one frame of each of square and wide (phone, caption, dots, title card) in the demo app. Not looked at: the slide-in animation in motion, 720 output by eye, the new options on the site in a browser, real websites in the new shapes.
+Not verified: that the layouts look right for sites with very wide or very tall pages; GitHub CI, Docker and end-to-end for this branch.
+
 ## Not built yet
-Email verification and password reset, 16:9 and 1:1, animated captions, logo and brand colours, custom intro and outro text, video length choice, a public deployment, alerting on the metrics, other aspect ratios, zoom, sitemap and structured data. See `docs/ARCHITECTURE.md`.
+Brand colour, logo, custom intro/outro text and link, video length choice, cursor styles, transitions between scenes, languages beyond the voice list, email verification and password reset, a public deployment (needs the owner's host), alerting on the metrics. See `docs/ARCHITECTURE.md`.

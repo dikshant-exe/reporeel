@@ -1,15 +1,22 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { H, HOOK_SECONDS, END_SECONDS, SCREEN, W } from './editor.ts';
+import { HOOK_SECONDS, END_SECONDS } from './editor.ts';
+import { LAYOUTS, outputSize, type Format, type Resolution } from './layouts.ts';
 import { SCENE_SECONDS, totalSeconds } from './storyboard.ts';
 import { levels } from './audio.ts';
 
 const run = promisify(execFile);
-/** The phone screen without its rounded corners, which are always black. */
-const INSIDE = `crop=${SCREEN.w - 160}:${SCREEN.h - 200}:${SCREEN.x + 80}:${SCREEN.y + 100}`;
 
 /** Refuses to hand over a video that is the wrong size, the wrong length, or has a blank phone screen. */
-export async function verify(file: string, opts: { audio?: boolean; scenes?: number } = {}): Promise<string[]> {
+export async function verify(file: string, opts: { audio?: boolean; scenes?: number; format?: Format; resolution?: Resolution } = {}): Promise<string[]> {
+  const layout = LAYOUTS[opts.format ?? 'portrait'];
+  const size = outputSize(layout, opts.resolution ?? 1080);
+  const W = size.w, H = size.h;
+  const SCREEN = layout.screen;
+  const k = size.scale;
+  const e = (n: number) => Math.round(n * k);
+  /** The phone screen without its rounded corners, which are always black. */
+  const INSIDE = `crop=${e(SCREEN.w * 0.75)}:${e(SCREEN.h * 0.85)}:${e(SCREEN.x + SCREEN.w * 0.125)}:${e(SCREEN.y + SCREEN.h * 0.075)}`;
   const SCENES = opts.scenes ?? 3;
   const TOTAL_SECONDS = totalSeconds(SCENES, HOOK_SECONDS, END_SECONDS);
   const probe = JSON.parse((await run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height,codec_name,pix_fmt:format=duration', '-of', 'json', file])).stdout);

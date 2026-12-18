@@ -11,8 +11,8 @@ export const JOB_TIMEOUT_MS = 12 * 60_000;
 
 /** The real engine, in a separate process: a crash or a frozen browser cannot take the web server down, and it can be killed. */
 export const engineRunner: Runner = (job, outDir, onStage) => new Promise((resolve) => {
-  const o = JSON.parse(job.options || '{}') as { style?: string; music?: string; voice?: string };
-  const flags = [...(o.style ? ['--style', o.style] : []), ...(o.music === 'off' ? ['--silent'] : o.music ? ['--mood', o.music] : []), ...(o.voice ? ['--voice', o.voice] : [])];
+  const o = JSON.parse(job.options || '{}') as { style?: string; music?: string; voice?: string; format?: string; resolution?: string };
+  const flags = [...(o.style ? ['--style', o.style] : []), ...(o.music === 'off' ? ['--silent'] : o.music ? ['--mood', o.music] : []), ...(o.voice ? ['--voice', o.voice] : []), ...(o.format ? ['--format', o.format] : []), ...(o.resolution ? ['--resolution', o.resolution] : [])];
   const child = spawn(process.execPath, ['--import', 'tsx', 'src/cli.ts', 'reel', job.link, '--out', outDir, ...flags], {
     stdio: ['ignore', 'pipe', 'pipe'],
     env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', GITHUB_TOKEN: process.env.GITHUB_TOKEN ?? '', PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH ?? '' }, // no other secrets reach the browser process

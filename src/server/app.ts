@@ -14,6 +14,8 @@ import { log } from './log.ts';
 
 export interface AppOptions {
   dataDir: string;
+  /** The public address of the site, like https://reporeel.example. Turns on canonical links, a sitemap and structured data. */
+  publicUrl?: string;
   webDir?: string;
   runner?: Runner;
   /** Videos a person may ask for per hour. */
@@ -62,6 +64,7 @@ export function createApp(opts: AppOptions): { server: Server; db: Db; worker: W
   const perHour = opts.perHour ?? 5;
   const maxWaiting = opts.maxWaiting ?? 20;
   const retention = (opts.retentionHours ?? 24) * 3600_000;
+  const base = opts.publicUrl && /^https?:\/\/[\w.-]+(:\d+)?$/.test(opts.publicUrl) ? opts.publicUrl : '';
   const salt = randomBytes(16).toString('hex');
   const perHourSignedIn = opts.perHourSignedIn ?? 15;
   const requests = new Limiter(opts.perMinute ?? 300, 60_000);
@@ -211,8 +214,12 @@ export function createApp(opts: AppOptions): { server: Server; db: Db; worker: W
         let style = '';
         let music = '';
         let voice = '';
+        let format = '';
+        let resolution = '';
         try {
-          const body = JSON.parse(await readBody(req)) as { link?: unknown; style?: unknown; music?: unknown; voice?: unknown };
+          const body = JSON.parse(await readBody(req)) as { link?: unknown; style?: unknown; music?: unknown; voice?: unknown; format?: unknown; resolution?: unknown };
+          format = body.format === undefined || body.format === '' ? '' : String(body.format);
+          resolution = body.resolution === undefined || body.resolution === '' ? '' : String(body.resolution);
           voice = body.voice === undefined || body.voice === '' ? '' : String(body.voice);
           link = String(body.link ?? '').trim();
           style = body.style === undefined || body.style === '' ? '' : String(body.style);
@@ -220,6 +227,8 @@ export function createApp(opts: AppOptions): { server: Server; db: Db; worker: W
         } catch { return json(res, 400, { error: 'Send a link.' }); }
         if (style && !['cinematic', 'clean', 'minimal'].includes(style)) return json(res, 400, { error: 'Style must be cinematic, clean or minimal.' });
         if (music && !['calm', 'upbeat', 'off'].includes(music)) return json(res, 400, { error: 'Music must be calm, upbeat or off.' });
+        if (format && !['portrait', 'square', 'landscape'].includes(format)) return json(res, 400, { error: 'Format must be portrait, square or landscape.' });
+        if (resolution && !['720', '1080'].includes(resolution)) return json(res, 400, { error: 'Resolution must be 720 or 1080.' });
         if (voice && !VOICE_IDS.includes(voice)) return json(res, 400, { error: `Voice must be one of: ${VOICE_IDS.join(', ')}.` });
         if (voice && music === 'off') return json(res, 400, { error: 'Narration needs the audio track, so it cannot be combined with silent.' });
         if (!link || link.length > 300) return json(res, 400, { error: 'Paste a GitHub repository link or a website link.' });
@@ -234,7 +243,7 @@ export function createApp(opts: AppOptions): { server: Server; db: Db; worker: W
         if (db.waiting() >= maxWaiting) return json(res, 503, { error: 'RepoReel is busy right now. Try again in a few minutes.' });
         const id = randomBytes(12).toString('base64url');
         const deleteToken = randomBytes(18).toString('base64url');
-        db.add({ id, link, owner, userId: account?.id, deleteToken, options: JSON.stringify({ ...(style ? { style } : {}), ...(music ? { music } : {}), ...(voice ? { voice } : {}) }) });
+        db.add({ id, link, owner, userId: account?.id, deleteToken, options: JSON.stringify({ ...(style ? { style } : {}), ...(music ? { music } : {}), ...(voice ? { voice } : {}), ...(format ? { format } : {}), ...(resolution ? { resolution } : {}) }) });
         worker.poke();
         counters.jobsCreated++;
         log('job_created', { id, signedIn: !!account });
@@ -266,7 +275,17 @@ export function createApp(opts: AppOptions): { server: Server; db: Db; worker: W
       if (path.startsWith('/api/')) return json(res, 404, { error: 'not found' });
 
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method not allowed', 'text/plain');
+      if (base && path === '/sitemap.xml') {
+        const urls = ['/', '/docs', '/terms', '/privacy'].map((p) => `<url><loc>${base}${p === '/' ? '' : p}</loc></url>`).join('');
+        return send(res, 200, `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls}</urlset>`, 'application/xml');
+      }
+      if (base && path === '/robots.txt') return send(res, 200, `${await readFile(join(webDir, 'robots.txt'), 'utf8')}Sitemap: ${base}/sitemap.xml\n`, 'text/plain; charset=utf-8');
       const page = PAGES[path];
+      if (page && base && ['/', '/docs', '/terms', '/privacy'].includes(path)) {
+        const ld = path === '/' ? `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@type': 'WebApplication', name: 'RepoReel', url: base, applicationCategory: 'MultimediaApplication', operatingSystem: 'Any', description: 'Turns a GitHub repository or a live website into a short video of the real project working.', offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' } }).replace(/</g, '\\u003c')}</script>` : '';
+        const html = (await readFile(join(webDir, page), 'utf8')).replace('</head>', `<link rel="canonical" href="${base}${path === '/' ? '' : path}">${ld}</head>`);
+        return cached(req, res, Buffer.from(html), 'text/html; charset=utf-8');
+      }
       if (page) return cached(req, res, await readFile(join(webDir, page)), 'text/html; charset=utf-8');
       const ext = extname(path);
       if (STATIC[ext] && /^\/[\w.-]+$/.test(path)) {

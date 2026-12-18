@@ -28,6 +28,8 @@ export interface Storyboard {
   accent?: string;
   /** The look: dark and glowing, light and clean, or plain black. */
   style?: Style;
+  /** What the narrator says, in order: title card, each scene, end card. An empty string stays silent. */
+  narration?: string[];
 }
 
 export type Style = 'cinematic' | 'clean' | 'minimal';
@@ -102,6 +104,14 @@ export function validate(input: unknown): Storyboard {
     if (st.do === 'type' && isRisky(st.text)) fail('a typed text', `"${st.text}" looks like a command. Typed text is only for show.`);
   }
   if (sb.style !== undefined && !STYLES.includes(sb.style as Style)) fail('style', `must be one of ${STYLES.join(', ')}.`);
+  let narration: string[] | undefined;
+  if (sb.narration !== undefined) {
+    const n = sb.narration;
+    if (!Array.isArray(n) || n.length !== (sb.scenes as unknown[]).length + 2 || n.some((l) => typeof l !== 'string' || l.length > 140 || /[\u0000-\u001f]/.test(l))) {
+      fail('narration', `needs one line of at most 140 characters for the title card, each scene and the end card (${(sb.scenes as unknown[]).length + 2} lines; an empty line stays silent).`);
+    }
+    narration = n as string[];
+  }
   const accent = sb.accent === undefined ? undefined : text(sb.accent, 'accent', 9);
   if (accent && !/^#[0-9a-f]{6}$/i.test(accent)) fail('accent', 'must look like #7c5cff.');
   return {
@@ -113,5 +123,6 @@ export function validate(input: unknown): Storyboard {
     postCaption: text(sb.postCaption, 'postCaption', 600),
     accent,
     ...(sb.style ? { style: sb.style as Style } : {}),
+    ...(narration ? { narration } : {}),
   };
 }

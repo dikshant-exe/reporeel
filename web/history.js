@@ -1,6 +1,13 @@
 (function () {
   var list = document.getElementById('list');
   var mine = window.RR.mine();
+  fetch('/api/my/jobs').then(function (r) { return r.ok ? r.json() : { jobs: [] }; }).then(function (m) {
+    var known = {}; mine.forEach(function (x) { known[x.id] = 1; });
+    (m.jobs || []).forEach(function (j) { if (!known[j.id]) mine.push({ id: j.id, link: j.link, at: j.created, token: '' }); });
+    draw();
+  }).catch(draw);
+  function draw() {
+  list.innerHTML = '';
   if (!mine.length) { list.innerHTML = '<li>You have not made a video in this browser yet. <a class="cta" href="/">Make one</a></li>'; return; }
   mine.forEach(function (m) {
     var li = document.createElement('li');
@@ -12,7 +19,8 @@
       if (!r.ok) li.querySelector('.open').remove();
     });
     li.querySelector('.del').onclick = function () {
-      fetch('/api/jobs/' + encodeURIComponent(m.id), { method: 'DELETE' }).finally(function () { window.RR.forget(m.id); li.remove(); });
+      fetch('/api/jobs/' + encodeURIComponent(m.id), { method: 'DELETE', headers: { 'x-delete-token': m.token || '' } }).finally(function () { window.RR.forget(m.id); li.remove(); });
     };
   });
+  }
 })();

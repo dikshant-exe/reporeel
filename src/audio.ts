@@ -39,6 +39,10 @@ export interface AudioOptions {
   /** Path to a music file the user is allowed to use. */
   music?: string;
   mood?: Mood;
+  /** Spoken lines already made, placed by time. */
+  voice?: { file: string; at: number }[];
+  /** Where to also save the narration on its own. */
+  narrationFile?: string;
   /** Times, in seconds from the start of the reel, when the finger taps the screen. */
   taps: number[];
 }
@@ -51,14 +55,28 @@ export async function addAudio(video: string, out: string, seconds: number, opts
   const taps = opts.taps.filter((t) => t >= 0 && t < seconds - 0.2).slice(0, 12);
   for (const _ of taps) inputs.push('-f', 'lavfi', '-t', '0.18', '-i', 'aevalsrc=(sin(2*PI*1500*t)*0.6+sin(2*PI*900*t)*0.4)*exp(-38*t)*0.7:s=44100:c=mono');
 
+  const voice = opts.voice ?? [];
+  const firstVoice = 2 + taps.length;
+  for (const v of voice) inputs.push('-i', v.file);
+  const musicChain = `[1:a]aformat=sample_rates=44100:channel_layouts=stereo,${opts.music ? 'loudnorm=I=-20:TP=-3:LRA=7,' : ''}volume=0.9,afade=t=in:st=0:d=0.8,afade=t=out:st=${seconds - 1.5}:d=1.5`;
   const parts = [
-    // a user's own track is leveled to sit under the taps; the built-in one is already quiet
-    `[1:a]aformat=sample_rates=44100:channel_layouts=stereo,${opts.music ? 'loudnorm=I=-20:TP=-3:LRA=7,' : ''}volume=0.9,afade=t=in:st=0:d=0.8,afade=t=out:st=${seconds - 1.5}:d=1.5[m]`,
+    voice.length ? `${musicChain}[m0]` : `${musicChain}[m]`,
     ...taps.map((t, i) => `[${i + 2}:a]adelay=${Math.round(t * 1000)}:all=1[t${i}]`),
-    `[m]${taps.map((_, i) => `[t${i}]`).join('')}amix=inputs=${taps.length + 1}:normalize=0:duration=first,alimiter=limit=0.89[a]`,
+    ...voice.map((v, i) => `[${firstVoice + i}:a]aformat=sample_rates=44100:channel_layouts=stereo,volume=1.6,adelay=${Math.round(v.at * 1000)}:all=1[v${i}]`),
   ];
+  if (voice.length) {
+    // The voices are mixed on their own bus. The music ducks under it, so every word stays clear.
+    parts.push(`${voice.map((_, i) => `[v${i}]`).join('')}amix=inputs=${voice.length}:normalize=0:duration=longest,apad=whole_dur=${seconds},atrim=0:${seconds},asplit=2[vbus][vkey]`);
+    parts.push('[m0][vkey]sidechaincompress=threshold=0.02:ratio=10:attack=15:release=350:makeup=1[m]');
+    parts.push(`[m]${taps.map((_, i) => `[t${i}]`).join('')}[vbus]amix=inputs=${taps.length + 2}:normalize=0:duration=first,alimiter=limit=0.89[a]`);
+  } else {
+    parts.push(`[m]${taps.map((_, i) => `[t${i}]`).join('')}amix=inputs=${taps.length + 1}:normalize=0:duration=first,alimiter=limit=0.89[a]`);
+  }
   await ff([...inputs, '-filter_complex', parts.join(';'), '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-t', String(seconds), '-movflags', '+faststart', out]);
-  return `${opts.music ? 'your music file' : 'built-in music'} and ${taps.length} tap sound(s)`;
+  if (voice.length && opts.narrationFile) {
+    await ff([...voice.flatMap((v) => ['-i', v.file]), '-filter_complex', `${voice.map((v, i) => `[${i}:a]aformat=sample_rates=44100:channel_layouts=mono,adelay=${Math.round(v.at * 1000)}:all=1[v${i}]`).join(';')};${voice.map((_, i) => `[v${i}]`).join('')}amix=inputs=${voice.length}:normalize=0:duration=longest,apad=whole_dur=${seconds},atrim=0:${seconds}[o]`, '-map', '[o]', opts.narrationFile]);
+  }
+  return `${opts.music ? 'your music file' : 'built-in music'}, ${taps.length} tap sound(s)${voice.length ? `, ${voice.length} spoken line(s)` : ''}`;
 }
 
 /** Levels in dB, measured from the finished file. */

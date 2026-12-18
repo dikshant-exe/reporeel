@@ -1,12 +1,16 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { createHash, randomBytes } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createReadStream, readdirSync, rmSync } from 'node:fs';
 import { readFile, rm, stat } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { assertPublicUrl } from '../netguard.ts';
 import { parseRepo } from '../repo.ts';
 import { Db } from './db.ts';
 import { engineRunner, Worker, type Runner } from './worker.ts';
+import { checkEmail, checkPassword, DUMMY_HASH, hashPassword, sessionToken, tokenHash, verifyPassword } from './auth.ts';
+import { Limiter } from './limits.ts';
+import { VOICE_IDS } from '../voice.ts';
+import { log } from './log.ts';
 
 export interface AppOptions {
   dataDir: string;
@@ -20,14 +24,24 @@ export interface AppOptions {
   trustProxy?: boolean;
   /** Skip the public-address check for links (tests only). */
   allowLocalLinks?: boolean;
+  /** Signed-in people may make more videos an hour. */
+  perHourSignedIn?: number;
+  /** Requests of any kind one visitor may make a minute. */
+  perMinute?: number;
+  /** Secret for /api/metrics. Without it the endpoint is off. */
+  metricsToken?: string;
+  /** Send cookies only over https (set when the site is served over https). */
+  secureCookies?: boolean;
+  /** Take a database backup every this many hours (0 = never). */
+  backupEveryHours?: number;
 }
 
 const FILES: Record<string, string> = {
   'reel.mp4': 'video/mp4', 'thumbnail.png': 'image/png', 'caption.txt': 'text/plain; charset=utf-8',
   'storyboard.json': 'application/json', 'story.txt': 'text/plain; charset=utf-8',
-  'captions.srt': 'application/x-subrip', 'captions.vtt': 'text/vtt',
+  'captions.srt': 'application/x-subrip', 'captions.vtt': 'text/vtt', 'narration.wav': 'audio/wav',
 };
-const PAGES: Record<string, string> = { '/': 'index.html', '/job': 'job.html', '/history': 'history.html', '/docs': 'docs.html', '/terms': 'terms.html', '/privacy': 'privacy.html' };
+const PAGES: Record<string, string> = { '/': 'index.html', '/job': 'job.html', '/history': 'history.html', '/docs': 'docs.html', '/terms': 'terms.html', '/privacy': 'privacy.html', '/account': 'account.html' };
 const STATIC: Record<string, string> = { '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.txt': 'text/plain', '.xml': 'application/xml' };
 const SECURITY = {
   'x-content-type-options': 'nosniff',
@@ -35,6 +49,11 @@ const SECURITY = {
   'x-frame-options': 'DENY',
   'content-security-policy': "default-src 'self'; img-src 'self' data:; media-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
 };
+
+function keepNewest(dir: string, keep: number): void {
+  const all = readdirSync(dir).filter((f) => f.endsWith('.sqlite')).sort();
+  for (const old of all.slice(0, Math.max(0, all.length - keep))) rmSync(join(dir, old));
+}
 
 export function createApp(opts: AppOptions): { server: Server; db: Db; worker: Worker; close(): Promise<void>; sweep(): Promise<number> } {
   const db = new Db(join(opts.dataDir, 'reporeel.sqlite'));
@@ -44,7 +63,14 @@ export function createApp(opts: AppOptions): { server: Server; db: Db; worker: W
   const maxWaiting = opts.maxWaiting ?? 20;
   const retention = (opts.retentionHours ?? 24) * 3600_000;
   const salt = randomBytes(16).toString('hex');
-  db.recover(2);
+  const perHourSignedIn = opts.perHourSignedIn ?? 15;
+  const requests = new Limiter(opts.perMinute ?? 300, 60_000);
+  const logins = new Limiter(8, 15 * 60_000);
+  const signups = new Limiter(5, 3600_000);
+  const started = Date.now();
+  const counters = { requests: 0, jobsCreated: 0, rejected429: 0, errors500: 0 };
+  const recovered = db.recover(2);
+  if (recovered) log('jobs_recovered', { count: recovered });
 
   const who = (req: IncomingMessage): string => {
     const forwarded = opts.trustProxy ? String(req.headers['x-forwarded-for'] ?? '').split(',').pop()?.trim() : '';
@@ -55,6 +81,26 @@ export function createApp(opts: AppOptions): { server: Server; db: Db; worker: W
     res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
   };
   const json = (res: ServerResponse, status: number, body: unknown) => send(res, status, body);
+  const cookieOf = (req: IncomingMessage, name: string): string | undefined => {
+    for (const part of String(req.headers.cookie ?? '').split(';')) {
+      const [k, ...v] = part.trim().split('=');
+      if (k === name) return v.join('=');
+    }
+    return undefined;
+  };
+  const secure = (req: IncomingMessage) => opts.secureCookies ?? (opts.trustProxy && req.headers['x-forwarded-proto'] === 'https');
+  const currentUser = (req: IncomingMessage) => {
+    const token = cookieOf(req, 'rr_session');
+    const id = token ? db.sessionUser(tokenHash(token)) : undefined;
+    return id ? db.user(id) : undefined;
+  };
+  const setSession = (req: IncomingMessage, res: ServerResponse, userId: string) => {
+    const token = sessionToken();
+    db.addSession(tokenHash(token), userId, 30 * 86400_000);
+    return `rr_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${30 * 86400}${secure(req) ? '; Secure' : ''}`;
+  };
+  const clearCookie = (req: IncomingMessage) => `rr_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secure(req) ? '; Secure' : ''}`;
+  const sameToken = (a: string, b: string) => a.length > 0 && a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
   const readBody = (req: IncomingMessage) => new Promise<string>((resolve, reject) => {
     let size = 0; const parts: Buffer[] = [];
     req.on('data', (c: Buffer) => { size += c.length; if (size > 4096) { reject(new Error('too big')); req.destroy(); } else parts.push(c); });
@@ -70,6 +116,13 @@ export function createApp(opts: AppOptions): { server: Server; db: Db; worker: W
       files: j.status === 'done' ? Object.keys(FILES).map((f) => `/api/jobs/${j.id}/files/${f}`) : [],
     };
   };
+
+  /** Pages and assets: cached for 5 minutes, and answered with 304 when the browser already has the same bytes. */
+  function cached(req: IncomingMessage, res: ServerResponse, body: Buffer, type: string) {
+    const etag = `"${createHash('sha1').update(body).digest('base64url')}"`;
+    if (req.headers['if-none-match'] === etag) { res.writeHead(304, { ...SECURITY, etag, 'cache-control': 'public, max-age=300' }); return res.end(); }
+    return send(res, 200, body, type, { 'cache-control': 'public, max-age=300', etag });
+  }
 
   async function file(req: IncomingMessage, res: ServerResponse, path: string, type: string, cache = 'no-store') {
     let size: number;
@@ -90,33 +143,105 @@ export function createApp(opts: AppOptions): { server: Server; db: Db; worker: W
     try {
       const url = new URL(req.url ?? '/', 'http://x');
       const path = url.pathname.replace(/\/+$/, '') || '/';
+      counters.requests++;
+      if (!requests.take(who(req))) { counters.rejected429++; return json(res, 429, { error: 'Too many requests. Slow down for a minute.' }); }
+      // A browser sends Origin on cross-site writes. If it names another site, the request did not come from our pages.
+      if (req.method !== 'GET' && req.method !== 'HEAD' && req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) {
+        return json(res, 403, { error: 'This request came from another website and was refused.' });
+      }
+      if (path.startsWith('/api/') && req.method !== 'GET') res.on('finish', () => log('api', { method: req.method, path: path.replace(/[\w-]{16,}/g, ':id'), status: res.statusCode, who: who(req).slice(0, 8) }));
+
+      if (path === '/api/register' && req.method === 'POST') {
+        if (!signups.take(who(req))) return json(res, 429, { error: 'Too many sign-ups from here. Try again later.' });
+        let b: { email?: unknown; password?: unknown };
+        try { b = JSON.parse(await readBody(req)); } catch { return json(res, 400, { error: 'Send an email and a password.' }); }
+        const email = checkEmail(b.email);
+        if (!email) return json(res, 400, { error: 'Enter a valid email address.' });
+        const bad = checkPassword(b.password);
+        if (bad) return json(res, 400, { error: bad });
+        if (db.userByEmail(email)) return json(res, 409, { error: 'That email already has an account. Sign in instead.' });
+        const id = randomBytes(12).toString('base64url');
+        db.addUser({ id, email, hash: await hashPassword(b.password as string) });
+        log('user_created');
+        return send(res, 201, { email }, 'application/json', { 'set-cookie': setSession(req, res, id) });
+      }
+      if (path === '/api/login' && req.method === 'POST') {
+        let b: { email?: unknown; password?: unknown };
+        try { b = JSON.parse(await readBody(req)); } catch { return json(res, 400, { error: 'Send an email and a password.' }); }
+        const email = checkEmail(b.email) ?? '';
+        if (!logins.take(`ip:${who(req)}`) || !logins.take(`email:${email}`)) return json(res, 429, { error: 'Too many sign-in attempts. Wait 15 minutes and try again.' });
+        const user = email ? db.userByEmail(email) : undefined;
+        const ok = await verifyPassword(typeof b.password === 'string' ? b.password.slice(0, 200) : '', user?.hash ?? DUMMY_HASH);
+        if (!user || !ok) return json(res, 401, { error: 'Wrong email or password.' });
+        return send(res, 200, { email: user.email }, 'application/json', { 'set-cookie': setSession(req, res, user.id) });
+      }
+      if (path === '/api/logout' && req.method === 'POST') {
+        const token = cookieOf(req, 'rr_session');
+        if (token) db.endSession(tokenHash(token));
+        return send(res, 200, { ok: true }, 'application/json', { 'set-cookie': clearCookie(req) });
+      }
+      if (path === '/api/me' && req.method === 'GET') {
+        const u = currentUser(req);
+        return json(res, 200, u ? { email: u.email, created: u.created } : { email: null });
+      }
+      if (path === '/api/me' && req.method === 'DELETE') {
+        const u = currentUser(req);
+        if (!u) return json(res, 401, { error: 'Sign in first.' });
+        let b: { password?: unknown } = {};
+        try { b = JSON.parse(await readBody(req)); } catch { /* handled below */ }
+        const full = db.userByEmail(u.email)!;
+        if (!logins.take(`ip:${who(req)}`) || !(await verifyPassword(typeof b.password === 'string' ? b.password.slice(0, 200) : '', full.hash))) return json(res, 403, { error: 'Enter your password to delete your account.' });
+        for (const id of db.deleteUser(u.id)) await rm(worker.jobDir(id), { recursive: true, force: true });
+        log('user_deleted');
+        return send(res, 200, { deleted: true }, 'application/json', { 'set-cookie': clearCookie(req) });
+      }
+      if (path === '/api/my/jobs' && req.method === 'GET') {
+        const u = currentUser(req);
+        if (!u) return json(res, 401, { error: 'Sign in first.' });
+        return json(res, 200, { jobs: db.jobsOfUser(u.id).map((j) => ({ id: j.id, link: j.link, status: j.status, created: j.created })) });
+      }
+      if (path === '/api/metrics') {
+        const token = String(req.headers.authorization ?? '').replace(/^Bearer /, '');
+        if (!opts.metricsToken || !sameToken(token, opts.metricsToken)) return json(res, 404, { error: 'not found' });
+        return json(res, 200, { uptimeSeconds: Math.round((Date.now() - started) / 1000), ...counters, ...db.stats(), schema: db.version() });
+      }
 
       if (path === '/api/jobs' && req.method === 'POST') {
         let link = '';
         let style = '';
         let music = '';
+        let voice = '';
         try {
-          const body = JSON.parse(await readBody(req)) as { link?: unknown; style?: unknown; music?: unknown };
+          const body = JSON.parse(await readBody(req)) as { link?: unknown; style?: unknown; music?: unknown; voice?: unknown };
+          voice = body.voice === undefined || body.voice === '' ? '' : String(body.voice);
           link = String(body.link ?? '').trim();
           style = body.style === undefined || body.style === '' ? '' : String(body.style);
           music = body.music === undefined || body.music === '' ? '' : String(body.music);
         } catch { return json(res, 400, { error: 'Send a link.' }); }
         if (style && !['cinematic', 'clean', 'minimal'].includes(style)) return json(res, 400, { error: 'Style must be cinematic, clean or minimal.' });
         if (music && !['calm', 'upbeat', 'off'].includes(music)) return json(res, 400, { error: 'Music must be calm, upbeat or off.' });
+        if (voice && !VOICE_IDS.includes(voice)) return json(res, 400, { error: `Voice must be one of: ${VOICE_IDS.join(', ')}.` });
+        if (voice && music === 'off') return json(res, 400, { error: 'Narration needs the audio track, so it cannot be combined with silent.' });
         if (!link || link.length > 300) return json(res, 400, { error: 'Paste a GitHub repository link or a website link.' });
         if (!parseRepo(link)) {
           try { if (!opts.allowLocalLinks) await assertPublicUrl(link); } catch (e) { return json(res, 400, { error: (e as Error).message }); }
         }
         const owner = who(req);
-        if (db.countSince(owner, Date.now() - 3600_000) >= perHour) return json(res, 429, { error: `You can make ${perHour} videos an hour. Try again later.` });
+        const account = currentUser(req);
+        const quota = account ? perHourSignedIn : perHour;
+        const made = account ? db.countSinceUser(account.id, Date.now() - 3600_000) : db.countSince(owner, Date.now() - 3600_000);
+        if (made >= quota) { counters.rejected429++; return json(res, 429, { error: `You can make ${quota} videos an hour${account ? '' : ' (more if you sign in)'}. Try again later.` }); }
         if (db.waiting() >= maxWaiting) return json(res, 503, { error: 'RepoReel is busy right now. Try again in a few minutes.' });
         const id = randomBytes(12).toString('base64url');
-        db.add({ id, link, owner, options: JSON.stringify({ ...(style ? { style } : {}), ...(music ? { music } : {}) }) });
+        const deleteToken = randomBytes(18).toString('base64url');
+        db.add({ id, link, owner, userId: account?.id, deleteToken, options: JSON.stringify({ ...(style ? { style } : {}), ...(music ? { music } : {}), ...(voice ? { voice } : {}) }) });
         worker.poke();
-        return json(res, 202, view(id));
+        counters.jobsCreated++;
+        log('job_created', { id, signedIn: !!account });
+        return json(res, 202, { ...view(id), deleteToken });
       }
       const jobMatch = /^\/api\/jobs\/([\w-]{10,30})(?:\/files\/([\w.]+))?$/.exec(path);
-      if (jobMatch && req.method === 'GET') {
+      if (jobMatch && (req.method === 'GET' || req.method === 'HEAD')) {
         const [, id, name] = jobMatch;
         const v = view(id!);
         if (!v) return json(res, 404, { error: 'No such job. It may have been deleted after 24 hours.' });
@@ -128,24 +253,29 @@ export function createApp(opts: AppOptions): { server: Server; db: Db; worker: W
       if (jobMatch && !jobMatch[2] && req.method === 'DELETE') {
         const j = db.get(jobMatch[1]!);
         if (!j) return json(res, 404, { error: 'No such job.' });
+        const account = currentUser(req);
+        const allowed = (account && j.user_id === account.id) || sameToken(String(req.headers['x-delete-token'] ?? ''), j.delete_token);
+        if (!allowed) return json(res, 403, { error: 'Only the person who made this video can delete it.' });
         if (j.status === 'running') return json(res, 409, { error: 'It is still being made. Delete it when it finishes.' });
         await rm(worker.jobDir(j.id), { recursive: true, force: true });
         db.remove(j.id);
+        log('job_deleted', { id: j.id });
         return json(res, 200, { deleted: true });
       }
-      if (path === '/api/health') return json(res, 200, { ok: true, waiting: db.waiting() });
+      if (path === '/api/health') return json(res, 200, { ok: true, waiting: db.waiting(), schema: db.version() });
       if (path.startsWith('/api/')) return json(res, 404, { error: 'not found' });
 
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method not allowed', 'text/plain');
       const page = PAGES[path];
-      if (page) return send(res, 200, await readFile(join(webDir, page)), 'text/html; charset=utf-8', { 'cache-control': 'public, max-age=300' });
+      if (page) return cached(req, res, await readFile(join(webDir, page)), 'text/html; charset=utf-8');
       const ext = extname(path);
       if (STATIC[ext] && /^\/[\w.-]+$/.test(path)) {
-        try { return send(res, 200, await readFile(join(webDir, path)), STATIC[ext]!, { 'cache-control': 'public, max-age=300' }); } catch { /* falls through to the 404 page */ }
+        try { return cached(req, res, await readFile(join(webDir, path)), STATIC[ext]!); } catch { /* falls through to the 404 page */ }
       }
       return send(res, 404, await readFile(join(webDir, '404.html')), 'text/html; charset=utf-8');
     } catch (error) {
-      console.error('request failed:', (error as Error).message);
+      counters.errors500++;
+      log('error', { message: (error as Error).message.slice(0, 200), stack: String((error as Error).stack ?? '').split('\n').slice(1, 3).join(' | ') });
       if (!res.headersSent) json(res, 500, { error: 'Something went wrong on our side.' });
       else res.end();
     }
@@ -159,12 +289,16 @@ export function createApp(opts: AppOptions): { server: Server; db: Db; worker: W
   }
   const timer = setInterval(() => void sweep().catch(() => {}), 3600_000);
   timer.unref();
+  const every = opts.backupEveryHours ?? 24;
+  const backupTimer = every > 0 ? setInterval(() => { try { db.backup(join(opts.dataDir, 'backups', `reporeel-${Date.now()}.sqlite`)); keepNewest(join(opts.dataDir, 'backups'), 7); log('backup_done'); } catch (e) { log('backup_failed', { message: (e as Error).message }); } }, every * 3600_000) : undefined;
+  backupTimer?.unref();
   worker.start();
 
   return {
     server, db, worker, sweep,
     async close() {
       clearInterval(timer);
+      if (backupTimer) clearInterval(backupTimer);
       await worker.stop();
       await new Promise<void>((r) => server.close(() => r()));
       server.closeAllConnections?.();

@@ -9,7 +9,7 @@
 <h2>What comes out</h2><p>An MP4 (1080x1920), a thumbnail, a caption, the storyboard JSON and a short log of what it found. Files are deleted after 24 hours.</p>
 <h2>What it will never do</h2><ul><li>Log in, buy, send, delete, publish or submit a form.</li><li>Open private or local network addresses.</li><li>Follow instructions found in a page or README. That text is treated as data.</li><li>Run a repository's build scripts.</li></ul>
 <h2>Why a video can be refused</h2><p>If fewer than two real actions are found that clearly change the screen, RepoReel stops and says so. Padding a video with filler would misrepresent the product.</p>
-<h2>Limits</h2><p>Phone-size 9:16 only, about 15 to 20 seconds, no narration yet, built-in music only. Rate limit: 5 videos an hour per visitor.</p>
+<h2>Limits</h2><p>Phone-size 9:16 only, about 15 to 20 seconds, no narration yet, built-in music only. Rate limits: 5 videos an hour without an account, 15 with one. There is no email verification or password reset yet.</p>
 <h2>Run it yourself</h2><pre>git clone https://github.com/dikshant-exe/reporeel
 cd reporeel &amp;&amp; npm install
 npx playwright install --with-deps chromium

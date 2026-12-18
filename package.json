@@ -11,14 +11,16 @@
     "render": "tsx src/cli.ts render",
     "demo": "tsx src/cli.ts render examples/tasks.storyboard.json --serve examples/tasks --out out/demo",
     "test": "tsx --test test/*.test.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "backup": "tsx src/server/backup.ts",
+    "audit": "npm audit --audit-level=high"
   },
   "dependencies": {
-    "playwright": "1.63.0"
+    "playwright": "1.63.0",
+    "tsx": "^4"
   },
   "devDependencies": {
     "@types/node": "^22",
-    "tsx": "^4",
     "typescript": "^6"
   }
 }

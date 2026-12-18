@@ -1,3 +1,4 @@
+process.env.REPOREEL_QUIET = '1';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, stat } from 'node:fs/promises';
@@ -112,10 +113,12 @@ test('unknown job ids, bad methods and unknown pages are handled', async () => {
 test('delete removes the files, and the sweep removes old jobs', async () => {
   const { app, base, post, until, dataDir } = await boot({ retentionHours: 0 });
   try {
-    const { id } = (await (await post('https://github.com/o/r')).json()) as { id: string };
+    const { id, deleteToken } = (await (await post('https://github.com/o/r')).json()) as { id: string; deleteToken: string };
     await until(id, 'done');
     await stat(join(dataDir, 'jobs', id, 'reel.mp4'));
-    assert.equal((await fetch(`${base}/api/jobs/${id}`, { method: 'DELETE' })).status, 200);
+    assert.equal((await fetch(`${base}/api/jobs/${id}`, { method: 'DELETE' })).status, 403, 'deleting needs the delete token');
+    assert.equal((await fetch(`${base}/api/jobs/${id}`, { method: 'DELETE', headers: { 'x-delete-token': 'wrong' } })).status, 403);
+    assert.equal((await fetch(`${base}/api/jobs/${id}`, { method: 'DELETE', headers: { 'x-delete-token': deleteToken } })).status, 200);
     await assert.rejects(stat(join(dataDir, 'jobs', id)));
     assert.equal((await fetch(`${base}/api/jobs/${id}`)).status, 404);
     const second = (await (await post('https://github.com/o/r2')).json()) as { id: string };

@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import { openSession, recordScene } from './camera.ts';
 import { addAudio, keepSilent, type Mood } from './audio.ts';
 import { subtitles } from './subtitles.ts';
+import { narrate } from './voice.ts';
 import { closeHard, within } from './scout.ts';
 import { card, END_SECONDS, HOOK_SECONDS, join_, renderStills, scene } from './editor.ts';
 import { SCENE_SECONDS, totalSeconds, validate, type Storyboard } from './storyboard.ts';
@@ -24,7 +25,7 @@ async function needFfmpeg(): Promise<void> {
   }
 }
 
-export interface RenderOptions { music?: string; mood?: Mood; silent?: boolean }
+export interface RenderOptions { music?: string; mood?: Mood; silent?: boolean; /** A voice id from voice.ts. Leave out for no narration. */ voice?: string }
 
 export async function render(input: unknown, outDir: string, opts: RenderOptions = {}): Promise<Delivered> {
   const sb: Storyboard = validate(input);
@@ -32,7 +33,7 @@ export async function render(input: unknown, outDir: string, opts: RenderOptions
   const dir = resolve(outDir);
   const work = join(dir, 'work');
   // Old results go first, so a failed run can never leave an earlier video that looks like this one's.
-  await Promise.all(['reel.mp4', 'thumbnail.png', 'caption.txt', 'captions.srt', 'captions.vtt'].map((f) => rm(join(dir, f), { force: true })));
+  await Promise.all(['reel.mp4', 'thumbnail.png', 'caption.txt', 'captions.srt', 'captions.vtt', 'narration.wav'].map((f) => rm(join(dir, f), { force: true })));
   await rm(work, { recursive: true, force: true });
   await mkdir(work, { recursive: true });
   await writeFile(join(dir, 'storyboard.json'), JSON.stringify(sb, null, 2));
@@ -69,9 +70,12 @@ export async function render(input: unknown, outDir: string, opts: RenderOptions
   await join_(parts, join(work, 'parts.txt'), draft);
   const silent = join(work, 'silent.mp4');
   await rename(draft, silent);
-  const audioNote = opts.silent ? await keepSilent(silent, draft) : await addAudio(silent, draft, TOTAL_SECONDS, { music: opts.music, mood: opts.mood, taps });
+  if (opts.silent && opts.voice) throw new Error('Silent was chosen together with a narration voice. Pick one.');
+  const spoken = opts.voice ? await narrate(sb, opts.voice, work) : undefined;
+  const audioNote = opts.silent ? await keepSilent(silent, draft) : await addAudio(silent, draft, TOTAL_SECONDS, { music: opts.music, mood: opts.mood, taps, voice: spoken?.lines, narrationFile: spoken?.lines.length ? join(dir, 'narration.wav') : undefined });
   const notes = await verify(draft, { audio: !opts.silent, scenes: sb.scenes.length });
   notes.push(`sound: ${audioNote}`);
+  for (const n of spoken?.notes ?? []) notes.push(n);
   const video = join(dir, 'reel.mp4'); // only appears once the checks have passed
   await rename(draft, video);
   if (blocked.length) notes.push(`blocked ${blocked.length} request(s) that could have changed data`);

@@ -1,0 +1,23 @@
+name: Docker image
+on:
+  push:
+    paths: [Dockerfile, .dockerignore, package.json, package-lock.json, src/**, web/**, .github/workflows/docker.yml]
+permissions:
+  contents: read
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t reporeel .
+      - name: Start it with memory and process limits and check the site answers
+        run: |
+          docker run -d --name rr --memory 3g --cpus 2 --pids-limit 512 --read-only --tmpfs /tmp --tmpfs /home/pwuser/.cache -v rrdata:/data -p 8080:8080 reporeel
+          for i in $(seq 1 30); do curl -fs http://127.0.0.1:8080/api/health && break; sleep 2; done
+          curl -fs http://127.0.0.1:8080/api/health
+          curl -fs http://127.0.0.1:8080/ | grep -q "RepoReel"
+          docker exec rr sh -c 'ffmpeg -version | head -1; espeak-ng --version; id -un'
+      - name: Container logs
+        if: always()
+        run: docker logs rr

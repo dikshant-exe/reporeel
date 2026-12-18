@@ -1,0 +1,9 @@
+node_modules
+out
+data
+.git
+test
+docs
+examples
+*.md
+.env*

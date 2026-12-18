@@ -37,5 +37,11 @@ Done and looked at (demo app frames): larger phone, smooth zoom in around the ta
 Options (branch product-m5): three looks (cinematic, clean light, minimal black) and two music moods (calm, upbeat) or silent, chosen on the site and carried through the API and worker; SRT and VTT subtitles timed to the video. Frames of all three looks were viewed; the moods were rendered and level-checked but not listened to. Suite 56/56.
 Not done: 16:9 and 1:1, animated captions, cursor styles, transitions between scenes, narration (voice), logo and brand colours, custom intro/outro text, duration choice, languages.
 
+## Hardening, accounts, narration, Docker (branch product-m6)
+Tested (automated, 80 tests): accounts (scrypt hashes, cookie flags, hashed session tokens, same message for wrong password and unknown email, login limits), IDOR, SQL injection strings, XSS in a real browser, CSRF and no CORS, rate limits, metrics protection, ETag, database migration and backup, secret scanning of the repo, narration (every line fits its slot, option-looking text is not run as an option), narration plus silent refused.
+Looked at / measured: a demo render with a US female voice: five spoken lines landed in their slots (silence analysis), music ducks under them, peak -2 dB.
+Not verified: how the voice sounds to a person (it is a clearly synthetic voice, not natural), the Docker image (built by the `Docker image` workflow on GitHub, see its result), the full website journey with the new options on GitHub (the `Website end to end` workflow), the sign-in pages in a browser, playing narration.wav from the site.
+See docs/HARDENING.md for the 20-point checklist.
+
 ## Not built yet
-Accounts and sign-in, voice narration, templates, other aspect ratios, zoom, a public deployment, monitoring, other aspect ratios, zoom, sitemap and structured data. See `docs/ARCHITECTURE.md`.
+Email verification and password reset, 16:9 and 1:1, animated captions, logo and brand colours, custom intro and outro text, video length choice, a public deployment, alerting on the metrics, other aspect ratios, zoom, sitemap and structured data. See `docs/ARCHITECTURE.md`.

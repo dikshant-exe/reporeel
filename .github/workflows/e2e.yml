@@ -18,9 +18,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install
+      - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: sudo apt-get install -y ffmpeg
+      - run: sudo apt-get install -y ffmpeg espeak-ng
       - name: Ask the real website for a video
         env:
           LINK: ${{ inputs.link }}

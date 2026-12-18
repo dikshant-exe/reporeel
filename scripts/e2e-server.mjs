@@ -14,7 +14,7 @@ try {
   for (let i = 0; ; i++) { try { if ((await fetch(`${base}/api/health`)).ok) break; } catch {} if (i > 60) fail('server did not start'); await new Promise((r) => setTimeout(r, 500)); }
   const home = await fetch(`${base}/`);
   if (!home.ok || !(await home.text()).includes('RepoReel')) fail('home page missing');
-  const res = await fetch(`${base}/api/jobs`, { method: 'POST', body: JSON.stringify({ link }) });
+  const res = await fetch(`${base}/api/jobs`, { method: 'POST', body: JSON.stringify({ link, style: 'clean', music: 'upbeat', voice: 'us-female' }) });
   if (res.status !== 202) fail(`POST /api/jobs answered ${res.status}: ${await res.text()}`);
   const { id } = await res.json();
   const stages = [];
@@ -33,7 +33,7 @@ try {
   const probe = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,width,height,duration', '-of', 'csv=p=0', file]).toString();
   console.log(`downloaded video:\n${probe}`);
   if (!/h264,video,1080,1920,/.test(probe) || !/aac,audio,/.test(probe)) fail('downloaded file is not the expected 1080x1920 h264 + aac video');
-  const rest = await Promise.all(['thumbnail.png', 'caption.txt', 'storyboard.json'].map((f) => fetch(`${base}/api/jobs/${id}/files/${f}`).then((r) => r.status)));
+  const rest = await Promise.all(['thumbnail.png', 'caption.txt', 'storyboard.json', 'captions.srt', 'captions.vtt', 'narration.wav'].map((f) => fetch(`${base}/api/jobs/${id}/files/${f}`).then((r) => r.status)));
   if (rest.some((s) => s !== 200)) fail(`extra files not downloadable: ${rest}`);
   console.log('E2E OK: link in, progress reported, video downloaded and inspected');
 } finally {

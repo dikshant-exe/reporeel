@@ -186,3 +186,20 @@ test('without a public address there is no sitemap', async () => {
   const { app, base } = await boot();
   try { assert.equal((await fetch(`${base}/sitemap.xml`)).status, 404); } finally { await app.close(); }
 });
+
+test('a logo upload is checked by its bytes, kept with the job, and handed to the engine', async () => {
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEUlEQVR4nGP4z8Dwn4GBgQEAFAAC/5Zy3QAAAABJRU5ErkJggg==';
+  let seen = '';
+  const { app, base, until } = await boot({ runner: async (job, outDir) => { seen = String(JSON.parse(job.options).logo) + ':' + (await stat(join(outDir, 'logo-input.png'))).size; await writeFile(join(outDir, 'reel.mp4'), VIDEO); return { ok: true, error: '' }; } });
+  const post = (logo: string) => fetch(`${base}/api/jobs`, { method: 'POST', body: JSON.stringify({ link: 'https://github.com/a/b', logo }) });
+  try {
+    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>').toString('base64');
+    assert.equal((await post(svg)).status, 400, 'svg is refused');
+    assert.equal((await post('not base64!!')).status, 400);
+    assert.equal((await post('A'.repeat(600_001))).status, 400, 'too big');
+    const ok = await post(png);
+    assert.equal(ok.status, 202);
+    await until(((await ok.json()) as { id: string }).id, 'done');
+    assert.match(seen, /^png:\d+$/);
+  } finally { await app.close(); }
+});

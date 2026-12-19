@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { readFile, rm } from 'node:fs/promises';
+import { readdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Db, Job } from './db.ts';
 
@@ -11,8 +11,8 @@ export const JOB_TIMEOUT_MS = 12 * 60_000;
 
 /** The real engine, in a separate process: a crash or a frozen browser cannot take the web server down, and it can be killed. */
 export const engineRunner: Runner = (job, outDir, onStage) => new Promise((resolve) => {
-  const o = JSON.parse(job.options || '{}') as { style?: string; music?: string; voice?: string; format?: string; resolution?: string; length?: string; accent?: string; title?: string; cta?: string };
-  const flags = [...(o.style ? ['--style', o.style] : []), ...(o.music === 'off' ? ['--silent'] : o.music ? ['--mood', o.music] : []), ...(o.voice ? ['--voice', o.voice] : []), ...(o.format ? ['--format', o.format] : []), ...(o.resolution ? ['--resolution', o.resolution] : []), ...(o.length ? ['--length', o.length] : []), ...(o.accent ? ['--accent', o.accent] : []), ...(o.title ? ['--title', o.title] : []), ...(o.cta ? ['--cta', o.cta] : [])];
+  const o = JSON.parse(job.options || '{}') as { style?: string; music?: string; voice?: string; format?: string; resolution?: string; length?: string; accent?: string; title?: string; cta?: string; logo?: string };
+  const flags = [...(o.style ? ['--style', o.style] : []), ...(o.music === 'off' ? ['--silent'] : o.music ? ['--mood', o.music] : []), ...(o.voice ? ['--voice', o.voice] : []), ...(o.format ? ['--format', o.format] : []), ...(o.resolution ? ['--resolution', o.resolution] : []), ...(o.length ? ['--length', o.length] : []), ...(o.accent ? ['--accent', o.accent] : []), ...(o.title ? ['--title', o.title] : []), ...(o.cta ? ['--cta', o.cta] : []), ...(o.logo === 'png' || o.logo === 'jpg' ? ['--logo', join(outDir, `logo-input.${o.logo}`)] : [])];
   const child = spawn(process.execPath, ['--import', 'tsx', 'src/cli.ts', 'reel', job.link, '--out', outDir, ...flags], {
     stdio: ['ignore', 'pipe', 'pipe'],
     env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', GITHUB_TOKEN: process.env.GITHUB_TOKEN ?? '', PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH ?? '' }, // no other secrets reach the browser process
@@ -35,6 +35,13 @@ export const engineRunner: Runner = (job, outDir, onStage) => new Promise((resol
     resolve(code === 0 ? { ok: true, error: '' } : { ok: false, error: failure || 'The video engine stopped without saying why.' });
   });
 });
+
+/** Starts a job from a clean folder, but keeps the logo the person uploaded for it. */
+async function clearExceptLogo(dir: string): Promise<void> {
+  for (const name of await readdir(dir).catch(() => [] as string[])) {
+    if (!/^logo-input\.(png|jpg)$/.test(name)) await rm(join(dir, name), { recursive: true, force: true });
+  }
+}
 
 export class Worker {
   private running = false;
@@ -65,7 +72,7 @@ export class Worker {
       }
       const dir = this.jobDir(job.id);
       try {
-        await rm(dir, { recursive: true, force: true });
+        await clearExceptLogo(dir);
         const result = await this.runner(job, dir, (s, d) => this.db.stage(job.id, s, d));
         let story = '';
         try { story = await readFile(join(dir, 'story.txt'), 'utf8'); } catch { /* a failed job has none */ }

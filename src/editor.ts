@@ -26,6 +26,10 @@ const THEMES = {
   minimal: { bg: () => '#000', text: '#fff', soft: '#ffffff99', shadow: 'none', chip: 'transparent', chipLine: '#ffffff44', dot: '#ffffff33' },
 } as const;
 
+/** The flat colour each look fades through between scenes. */
+export const FADE: Record<Style, string> = { cinematic: '0x0b0b16', clean: '0xf4f3fb', minimal: '0x000000' };
+const fadeTail = (colour: string) => `,fade=t=in:st=0:d=0.2:c=${colour},fade=t=out:st=${SCENE_SECONDS - 0.2}:d=0.2:c=${colour}`;
+
 const css = (accent: string, style: Style = 'cinematic', L: Layout = LAYOUTS.portrait) => { const t = THEMES[style]; return `
   @font-face{font-family:Inter;font-weight:500;src:url('file://${FONTS}/Inter-Medium.otf')}
   @font-face{font-family:Inter;font-weight:700;src:url('file://${FONTS}/Inter-Bold.otf')}
@@ -137,7 +141,7 @@ export function zoomExpr(at: number): string {
   return `(1+${ZOOM}*(${ease(pin)}-${ease(pout)}))`;
 }
 
-export async function scene(bg: string, overlay: string, mask: string, clip: string, file: string, focus?: Focus, caption?: string, L: Layout = LAYOUTS.portrait): Promise<void> {
+export async function scene(bg: string, overlay: string, mask: string, clip: string, file: string, focus?: Focus, caption?: string, L: Layout = LAYOUTS.portrait, fade: string = FADE.cinematic): Promise<void> {
   const { x, y, w, h } = L.screen;
   const zoom = focus
     ? `scale=w='trunc(${w}*${zoomExpr(focus.at)}/2)*2':h='trunc(${h}*${zoomExpr(focus.at)}/2)*2':eval=frame:flags=bilinear,crop=${w}:${h}:x='(iw-${w})*${focus.fx.toFixed(3)}':y='(ih-${h})*${focus.fy.toFixed(3)}'`
@@ -147,8 +151,8 @@ export async function scene(bg: string, overlay: string, mask: string, clip: str
     `[3:v]crop=${w}:${h}:${x}:${y},format=gray[m]`,
     `[c][m]alphamerge[clip]`,
     `[0:v][clip]overlay=${x}:${y}[a]`,
-    caption ? `[a][2:v]overlay=0:0:format=auto[b]` : `[a][2:v]overlay=0:0:format=auto,format=yuv420p[v]`,
-    ...(caption ? [`[4:v]format=rgba,fade=t=in:st=0.15:d=0.3:alpha=1,fade=t=out:st=${SCENE_SECONDS - 0.4}:d=0.3:alpha=1[cap]`, `[b][cap]overlay=x=0:y='28*pow(clip(1-(t-0.15)/0.3,0,1),2)':format=auto,format=yuv420p[v]`] : []),
+    caption ? `[a][2:v]overlay=0:0:format=auto[b]` : `[a][2:v]overlay=0:0:format=auto${fadeTail(fade)},format=yuv420p[v]`,
+    ...(caption ? [`[4:v]format=rgba,fade=t=in:st=0.15:d=0.3:alpha=1,fade=t=out:st=${SCENE_SECONDS - 0.4}:d=0.3:alpha=1[cap]`, `[b][cap]overlay=x=0:y='28*pow(clip(1-(t-0.15)/0.3,0,1),2)':format=auto${fadeTail(fade)},format=yuv420p[v]`] : []),
   ].join(';');
   await ff([
     '-loop', '1', '-framerate', '30', '-t', String(SCENE_SECONDS), '-i', bg,

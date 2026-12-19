@@ -8,7 +8,7 @@ import { addAudio, keepSilent, type Mood } from './audio.ts';
 import { subtitles } from './subtitles.ts';
 import { narrate } from './voice.ts';
 import { closeHard, within } from './scout.ts';
-import { card, END_SECONDS, HOOK_SECONDS, join_, renderStills, scene } from './editor.ts';
+import { card, END_SECONDS, FADE, HOOK_SECONDS, join_, renderStills, scene } from './editor.ts';
 import { LAYOUTS, outputSize, type Format, type Resolution } from './layouts.ts';
 import { SCENE_SECONDS, totalSeconds, validate, type Storyboard } from './storyboard.ts';
 import { verify } from './verify.ts';
@@ -63,7 +63,7 @@ export async function render(input: unknown, outDir: string, opts: RenderOptions
       const { list, taps: sceneTaps, focus } = await within((SCENE_SECONDS + 20) * 1000, recordScene(session, s, i + 1, work), `Scene ${i + 1} ("${s.caption}"). The page may be frozen or very slow;`);
       for (const t of sceneTaps) taps.push(HOOK_SECONDS + i * SCENE_SECONDS + t);
       const file = join(work, `p${i + 1}.mp4`);
-      await scene(stills.bg, stills.overlays[i]!, stills.mask, list, file, focus, stills.captions[i], layout);
+      await scene(stills.bg, stills.overlays[i]!, stills.mask, list, file, focus, stills.captions[i], layout, FADE[sb.style ?? 'cinematic']);
       parts.push(file);
     }
   } finally {

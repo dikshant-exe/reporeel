@@ -55,5 +55,11 @@ Built: brand colour, title card text, end card text, a PNG/JPEG logo on the titl
 Tested: full suite 89/89. The logo check reads the first bytes, refuses SVG, refuses files over 1 MB; the site refuses bad colours, lengths and text (including text starting with a dash, which could be read as a flag).
 Looked at: a title card and an end card with an orange colour and a test logo. Not looked at: the options on the site in a browser, light colours on the clean look (contrast is not checked), a long title wrapping on the square and wide shapes.
 
+## Logo upload, fades, deployment guide (branch product-m9)
+Built: logo upload on the site (PNG or JPEG, up to 400 KB, checked by its bytes, SVG refused, kept with the job and deleted with it), a 0.2 second fade between scenes in each look's own colour, `docs/DEPLOY.md`.
+Tested: full suite 90/90. A real bug was found and fixed: the worker cleared the job folder before the run and deleted the uploaded logo. In a real browser (Playwright) the form with a logo, title and square shape created a job and the logo file was saved; that job then failed only because this sandbox cannot reach GitHub.
+Looked at: one frame in the middle of a fade on the clean look.
+Not verified: the logo upload through a finished video made by the site (the sandbox cannot reach GitHub), the fade in motion, the deployment guide on any real host.
+
 ## Not built yet
-Logo upload on the site, cursor styles, transitions between scenes, languages beyond the voice list, email verification and password reset, a public deployment (needs the owner's host), alerting on the metrics. See `docs/ARCHITECTURE.md`.
+Cursor styles, languages beyond the voice list, email verification and password reset, an actual public deployment (needs the owner's host), alerting on the metrics. See `docs/ARCHITECTURE.md`.

@@ -1,7 +1,8 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { createReadStream, readdirSync, rmSync } from 'node:fs';
-import { readFile, rm, stat } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { checkLogo } from '../brand.ts';
 import { extname, join } from 'node:path';
 import { assertPublicUrl } from '../netguard.ts';
 import { parseRepo } from '../repo.ts';
@@ -104,9 +105,9 @@ export function createApp(opts: AppOptions): { server: Server; db: Db; worker: W
   };
   const clearCookie = (req: IncomingMessage) => `rr_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secure(req) ? '; Secure' : ''}`;
   const sameToken = (a: string, b: string) => a.length > 0 && a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
-  const readBody = (req: IncomingMessage) => new Promise<string>((resolve, reject) => {
+  const readBody = (req: IncomingMessage, max = 4096) => new Promise<string>((resolve, reject) => {
     let size = 0; const parts: Buffer[] = [];
-    req.on('data', (c: Buffer) => { size += c.length; if (size > 4096) { reject(new Error('too big')); req.destroy(); } else parts.push(c); });
+    req.on('data', (c: Buffer) => { size += c.length; if (size > max) { reject(new Error('too big')); req.destroy(); } else parts.push(c); });
     req.on('end', () => resolve(Buffer.concat(parts).toString()));
     req.on('error', reject);
   });
@@ -220,10 +221,11 @@ export function createApp(opts: AppOptions): { server: Server; db: Db; worker: W
         let accent = '';
         let title = '';
         let cta = '';
+        let logoData = '';
         try {
-          const body = JSON.parse(await readBody(req)) as { link?: unknown; style?: unknown; music?: unknown; voice?: unknown; format?: unknown; resolution?: unknown; length?: unknown; accent?: unknown; title?: unknown; cta?: unknown };
+          const body = JSON.parse(await readBody(req, 700_000)) as { logo?: unknown; link?: unknown; style?: unknown; music?: unknown; voice?: unknown; format?: unknown; resolution?: unknown; length?: unknown; accent?: unknown; title?: unknown; cta?: unknown };
           const opt = (v: unknown) => (v === undefined || v === null ? '' : String(v).trim());
-          length = opt(body.length); accent = opt(body.accent); title = opt(body.title); cta = opt(body.cta);
+          logoData = opt(body.logo); length = opt(body.length); accent = opt(body.accent); title = opt(body.title); cta = opt(body.cta);
           format = body.format === undefined || body.format === '' ? '' : String(body.format);
           resolution = body.resolution === undefined || body.resolution === '' ? '' : String(body.resolution);
           voice = body.voice === undefined || body.voice === '' ? '' : String(body.voice);
@@ -240,6 +242,12 @@ export function createApp(opts: AppOptions): { server: Server; db: Db; worker: W
         for (const [name, v] of [['Title', title], ['End text', cta]] as const) {
           if (v && !/^[\p{L}\p{N}][\p{L}\p{N} .,!?:'&+-]{0,39}$/u.test(v)) return json(res, 400, { error: `${name} must be 1 to 40 letters, numbers or basic punctuation, and cannot start with a symbol.` });
         }
+        let logoBytes: Buffer | undefined;
+        if (logoData) {
+          if (!/^[A-Za-z0-9+/=]+$/.test(logoData) || logoData.length > 600_000) return json(res, 400, { error: 'The logo must be a PNG or JPEG under 400 KB.' });
+          logoBytes = Buffer.from(logoData, 'base64');
+          if (logoBytes.length > 400_000) return json(res, 400, { error: 'The logo must be a PNG or JPEG under 400 KB.' });
+        }
         if (voice && !VOICE_IDS.includes(voice)) return json(res, 400, { error: `Voice must be one of: ${VOICE_IDS.join(', ')}.` });
         if (voice && music === 'off') return json(res, 400, { error: 'Narration needs the audio track, so it cannot be combined with silent.' });
         if (!link || link.length > 300) return json(res, 400, { error: 'Paste a GitHub repository link or a website link.' });
@@ -254,7 +262,16 @@ export function createApp(opts: AppOptions): { server: Server; db: Db; worker: W
         if (db.waiting() >= maxWaiting) return json(res, 503, { error: 'RepoReel is busy right now. Try again in a few minutes.' });
         const id = randomBytes(12).toString('base64url');
         const deleteToken = randomBytes(18).toString('base64url');
-        db.add({ id, link, owner, userId: account?.id, deleteToken, options: JSON.stringify({ ...(style ? { style } : {}), ...(music ? { music } : {}), ...(voice ? { voice } : {}), ...(format ? { format } : {}), ...(resolution ? { resolution } : {}), ...(length ? { length } : {}), ...(accent ? { accent } : {}), ...(title ? { title } : {}), ...(cta ? { cta } : {}) }) });
+        let logoKind = '';
+        if (logoBytes) {
+          const dir = worker.jobDir(id);
+          await mkdir(dir, { recursive: true });
+          const tmp = join(dir, 'logo-upload');
+          await writeFile(tmp, logoBytes);
+          try { logoKind = await checkLogo(tmp); } catch (e) { await rm(dir, { recursive: true, force: true }); return json(res, 400, { error: (e as Error).message }); }
+          await rename(tmp, join(dir, `logo-input.${logoKind}`));
+        }
+        db.add({ id, link, owner, userId: account?.id, deleteToken, options: JSON.stringify({ ...(style ? { style } : {}), ...(music ? { music } : {}), ...(voice ? { voice } : {}), ...(format ? { format } : {}), ...(resolution ? { resolution } : {}), ...(length ? { length } : {}), ...(accent ? { accent } : {}), ...(title ? { title } : {}), ...(cta ? { cta } : {}), ...(logoKind ? { logo: logoKind } : {}) }) });
         worker.poke();
         counters.jobsCreated++;
         log('job_created', { id, signedIn: !!account });

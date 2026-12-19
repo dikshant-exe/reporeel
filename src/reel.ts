@@ -8,7 +8,7 @@ import type { Style } from './storyboard.ts';
 import { finalUrl } from './netguard.ts';
 import { serve } from './serve.ts';
 
-export interface ReelOptions extends RenderOptions { /** Called as each real stage of the work begins. */ onStage?: (stage: Stage, detail?: string) => void; facts?: Facts; style?: Style; /** For development only: lets a link on this computer through. */ allowLocal?: boolean }
+export interface ReelOptions extends RenderOptions { /** Your own colour and words for the title and end cards. */ brand?: { accent?: string; title?: string; cta?: string }; /** 'short' makes two scenes (15s); the default is as many as are worth showing, up to three (20s). */ length?: 'short' | 'standard'; /** Called as each real stage of the work begins. */ onStage?: (stage: Stage, detail?: string) => void; facts?: Facts; style?: Style; /** For development only: lets a link on this computer through. */ allowLocal?: boolean }
 
 export type Stage = 'checking' | 'reading' | 'finding' | 'exploring' | 'planning' | 'filming' | 'done';
 
@@ -50,7 +50,16 @@ export async function reel(input: string, outDir: string, opts: ReelOptions = {}
     const picks = rank(found.trials, `${found.title} ${found.headings.join(' ')}`);
     story.push(`Explored ${found.trials.length} of ${found.found} controls; picked ${picks.length} moment(s): ${picks.map((p) => `${p.kind} "${p.label}"`).join(', ') || 'none'}`);
     stage('planning');
-    const sb = { ...toStoryboard(picks, { url, title: found.title, description: found.description, scrollable: found.scrollable, facts }), ...(opts.style ? { style: opts.style } : {}) };
+    const base = toStoryboard(picks, { url, title: found.title, description: found.description, scrollable: found.scrollable, facts });
+    const b = opts.brand ?? {};
+    const sb = {
+      ...base,
+      scenes: opts.length === 'short' ? base.scenes.slice(0, 2) : base.scenes,
+      hook: b.title ? { ...base.hook, title: b.title } : base.hook,
+      end: b.cta ? { ...base.end, text: b.cta } : base.end,
+      ...(b.accent ? { accent: b.accent } : {}),
+      ...(opts.style ? { style: opts.style } : {}),
+    };
     story.push(...sb.scenes.map((s, i) => `Scene ${i + 1}: ${s.caption} -> ${s.steps.map((st) => (st.do === 'wait' ? 'wait' : `${st.do} ${'target' in st ? st.target : ''}`)).join(', ')}`));
     console.error(story.slice(-sb.scenes.length - 1).join('\n'));
     stage('filming');

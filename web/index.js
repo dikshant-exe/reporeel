@@ -1,9 +1,11 @@
+function accentValue() { var a = document.getElementById('accent'); return a && a.dataset.touched ? a.value : ''; }
+(function () { var a = document.getElementById('accent'); if (a) a.addEventListener('input', function () { a.dataset.touched = '1'; }); })();
 (function () {
   var form = document.getElementById('go'), input = document.getElementById('link'), err = document.getElementById('err'), btn = document.getElementById('btn');
   try { ['style', 'music', 'voice', 'format', 'resolution'].forEach(function (k) { var v = localStorage.getItem('rr-default-' + k); if (v && document.getElementById(k)) document.getElementById(k).value = v; }); } catch (x) {}
   form.addEventListener('submit', function (e) {
     e.preventDefault(); err.textContent = ''; btn.disabled = true; btn.textContent = 'Starting…';
-    fetch('/api/jobs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ link: input.value, style: document.getElementById('style').value, music: document.getElementById('music').value, voice: document.getElementById('voice').value, format: document.getElementById('format').value, resolution: document.getElementById('resolution').value }) })
+    fetch('/api/jobs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ link: input.value, style: document.getElementById('style').value, music: document.getElementById('music').value, voice: document.getElementById('voice').value, length: document.getElementById('length').value, accent: accentValue(), title: document.getElementById('title').value, cta: document.getElementById('cta').value, format: document.getElementById('format').value, resolution: document.getElementById('resolution').value }) })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
       .then(function (r) {
         if (!r.ok) throw new Error(r.j.error || 'Something went wrong.');

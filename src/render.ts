@@ -12,6 +12,7 @@ import { card, END_SECONDS, HOOK_SECONDS, join_, renderStills, scene } from './e
 import { LAYOUTS, outputSize, type Format, type Resolution } from './layouts.ts';
 import { SCENE_SECONDS, totalSeconds, validate, type Storyboard } from './storyboard.ts';
 import { verify } from './verify.ts';
+import { stageLogo } from './brand.ts';
 
 const run = promisify(execFile);
 
@@ -26,7 +27,7 @@ async function needFfmpeg(): Promise<void> {
   }
 }
 
-export interface RenderOptions { /** 'portrait' (default), 'square' or 'landscape'. */ format?: Format; /** Height class: 1080 (default) or 720. */ resolution?: Resolution; music?: string; mood?: Mood; silent?: boolean; /** A voice id from voice.ts. Leave out for no narration. */ voice?: string }
+export interface RenderOptions { /** Path to a PNG or JPEG logo shown on the title and end cards. */ logo?: string; /** 'portrait' (default), 'square' or 'landscape'. */ format?: Format; /** Height class: 1080 (default) or 720. */ resolution?: Resolution; music?: string; mood?: Mood; silent?: boolean; /** A voice id from voice.ts. Leave out for no narration. */ voice?: string }
 
 export async function render(input: unknown, outDir: string, opts: RenderOptions = {}): Promise<Delivered> {
   const sb: Storyboard = validate(input);
@@ -55,7 +56,7 @@ export async function render(input: unknown, outDir: string, opts: RenderOptions
     const session = await within(60_000, openSession(browser, sb), 'Opening the site');
     blocked = session.blocked;
     await session.page.screenshot({ path: startShot }); // real footage for the first card
-    stills = await renderStills(sb, work, { startShot, layout });
+    stills = await renderStills(sb, work, { startShot, layout, logo: opts.logo ? await stageLogo(opts.logo, work) : undefined });
     await card(stills.hook, HOOK_SECONDS, join(work, 'p0.mp4'));
     parts.push(join(work, 'p0.mp4'));
     for (const [i, s] of sb.scenes.entries()) {

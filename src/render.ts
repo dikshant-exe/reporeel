@@ -57,7 +57,7 @@ export async function render(input: unknown, outDir: string, opts: RenderOptions
     blocked = session.blocked;
     await session.page.screenshot({ path: startShot }); // real footage for the first card
     stills = await renderStills(sb, work, { startShot, layout, logo: opts.logo ? await stageLogo(opts.logo, work) : undefined });
-    await card(stills.hook, HOOK_SECONDS, join(work, 'p0.mp4'));
+    await card(stills.hook, HOOK_SECONDS, join(work, 'p0.mp4'), FADE[sb.style ?? 'cinematic']);
     parts.push(join(work, 'p0.mp4'));
     for (const [i, s] of sb.scenes.entries()) {
       const { list, taps: sceneTaps, focus } = await within((SCENE_SECONDS + 20) * 1000, recordScene(session, s, i + 1, work), `Scene ${i + 1} ("${s.caption}"). The page may be frozen or very slow;`);
@@ -69,7 +69,7 @@ export async function render(input: unknown, outDir: string, opts: RenderOptions
   } finally {
     await closeHard(browser);
   }
-  await card(stills.end, END_SECONDS, join(work, `p${sb.scenes.length + 1}.mp4`));
+  await card(stills.end, END_SECONDS, join(work, `p${sb.scenes.length + 1}.mp4`), FADE[sb.style ?? 'cinematic']);
   parts.push(join(work, `p${sb.scenes.length + 1}.mp4`));
 
   const draft = join(work, 'reel.mp4');

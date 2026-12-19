@@ -45,3 +45,9 @@ test('the server never sends a CORS allow header', () => {
 test('every dependency is pinned in the lock file', () => {
   assert.ok(tracked.includes('package-lock.json'));
 });
+
+test('no large binary packages are committed', () => {
+  const files = execFileSync('git', ['ls-files'], { cwd: new URL('..', import.meta.url).pathname }).toString().split('\n').filter(Boolean);
+  const bad = files.filter((f) => /\.(whl|tar\.gz|zip|exe|dmg|so|dylib)$/.test(f));
+  assert.deepEqual(bad, []);
+});

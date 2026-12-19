@@ -117,8 +117,8 @@ export async function renderStills(sb: Storyboard, dir: string, opts: StillOptio
 const encode = ['-r', '30', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '17', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-an'];
 const ff = (args: string[]) => run('ffmpeg', ['-y', '-hide_banner', '-loglevel', 'error', ...args]);
 
-export async function card(still: string, seconds: number, file: string): Promise<void> {
-  await ff(['-loop', '1', '-framerate', '30', '-t', String(seconds), '-i', still, '-vf', `fade=t=in:st=0:d=0.3,fade=t=out:st=${seconds - 0.25}:d=0.25,format=yuv420p`, ...encode, file]);
+export async function card(still: string, seconds: number, file: string, fade: string = FADE.cinematic): Promise<void> {
+  await ff(['-loop', '1', '-framerate', '30', '-t', String(seconds), '-i', still, '-vf', `fade=t=in:st=0:d=0.3:c=${fade},fade=t=out:st=${seconds - 0.25}:d=0.25:c=${fade},format=yuv420p`, ...encode, file]);
 }
 
 export interface Focus {

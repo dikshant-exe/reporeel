@@ -61,5 +61,13 @@ Tested: full suite 90/90. A real bug was found and fixed: the worker cleared the
 Looked at: one frame in the middle of a fade on the clean look.
 Not verified: the logo upload through a finished video made by the site (the sandbox cannot reach GitHub), the fade in motion, the deployment guide on any real host.
 
+## Release candidate (branch release-candidate, commit on top of product-m9)
+Integration: `product-m9` was verified with Git to contain all ten earlier branches and to sit directly on `main` (31 commits, `main` is its ancestor), so the release candidate is `main` plus that chain plus the repairs below. Nothing was merged into `main`.
+Repairs: removed 76 MB of unused Python wheel files that PR #8 committed by mistake (they remain in history; a test now refuses large binaries); the server refuses to start on a wrong setting (`src/server/config.ts`); title and end cards faded through black on the clean look (now through the look's colour); README, ARCHITECTURE, HANDOFF rewritten, `docs/API.md` and `THIRD_PARTY.md` added.
+Tested (this sandbox, final code): `npx tsx --test test/*.test.ts` 99 of 99 passed; `npx tsc --noEmit` clean. New real end-to-end tests (`test/journey.test.ts`): website → queue → worker → engine process → real browser on a local test site → downloaded files, with square 720, narration, logo, brand colour, title/end text and short length (probed: h264 720x720, aac, about 15 s, 8 files); and two real failing jobs (a page with nothing to press, an unreachable address) that fail in plain words with no video and a 404 for the video file.
+Also run by hand: a real `reel` (not a stored storyboard) of the local site in wide 720 with every option at once, passed `verify`; a contact sheet across the whole video showed title card, captions sliding in and out, taps, the zoom, scene fades, logo on title and end cards, brand colour on dots and tag.
+Blocked by the environment: Docker (no Docker daemon here; the GitHub `Docker image` workflow is the check), any real public website (this sandbox cannot reach GitHub or the open internet from the engine), downloading GitHub artifacts.
+Not tested: audio by ear, the espeak voice, real-site video quality on this final build, several simultaneous visitors, a real host, DNS rebinding, a long-running server, 24-hour retention in real time.
+
 ## Not built yet
-Cursor styles, languages beyond the voice list, email verification and password reset, an actual public deployment (needs the owner's host), alerting on the metrics. See `docs/ARCHITECTURE.md`.
+Cursor styles, languages beyond the voice list, email verification and password reset, an actual public deployment, alerting on the metrics, a chosen licence.

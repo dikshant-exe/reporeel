@@ -1,7 +1,7 @@
 process.env.REPOREEL_QUIET = '1';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, stat } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, writeFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../src/server/app.ts';
@@ -202,4 +202,14 @@ test('a logo upload is checked by its bytes, kept with the job, and handed to th
     await until(((await ok.json()) as { id: string }).id, 'done');
     assert.match(seen, /^png:\d+$/);
   } finally { await app.close(); }
+});
+
+test('starting a job again (after a restart) clears old results but keeps the uploaded logo', async () => {
+  const { clearExceptLogo } = await import('../src/server/worker.ts');
+  const dir = await mkdtemp(join(tmpdir(), 'rr-clear-'));
+  for (const f of ['logo-input.png', 'reel.mp4', 'captions.srt', 'logo-upload', 'logo-input.png.evil']) await writeFile(join(dir, f), 'x');
+  await mkdir(join(dir, 'work'));
+  await clearExceptLogo(dir);
+  assert.deepEqual((await readdir(dir)).sort(), ['logo-input.png']);
+  await clearExceptLogo(join(dir, 'does-not-exist'));
 });

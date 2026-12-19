@@ -7,7 +7,7 @@ import { extname, join } from 'node:path';
 import { assertPublicUrl } from '../netguard.ts';
 import { parseRepo } from '../repo.ts';
 import { Db } from './db.ts';
-import { engineRunner, Worker, type Runner } from './worker.ts';
+import { makeEngineRunner, Worker, type Runner } from './worker.ts';
 import { checkEmail, checkPassword, DUMMY_HASH, hashPassword, sessionToken, tokenHash, verifyPassword } from './auth.ts';
 import { Limiter } from './limits.ts';
 import { VOICE_IDS } from '../voice.ts';
@@ -60,7 +60,7 @@ function keepNewest(dir: string, keep: number): void {
 
 export function createApp(opts: AppOptions): { server: Server; db: Db; worker: Worker; close(): Promise<void>; sweep(): Promise<number> } {
   const db = new Db(join(opts.dataDir, 'reporeel.sqlite'));
-  const worker = new Worker(db, opts.dataDir, opts.runner ?? engineRunner);
+  const worker = new Worker(db, opts.dataDir, opts.runner ?? makeEngineRunner(!!opts.allowLocalLinks));
   const webDir = opts.webDir ?? join(import.meta.dirname, '..', '..', 'web');
   const perHour = opts.perHour ?? 5;
   const maxWaiting = opts.maxWaiting ?? 20;

@@ -70,3 +70,18 @@ test('every line is spoken inside its slot, an option-looking line cannot become
   await assert.rejects(narrate(sb, 'robot; rm -rf /', dir), /Unknown voice/);
   assert.ok(VOICE_IDS.includes('us-female'));
 });
+
+test('title and end cards fade through the look\'s own colour, not black', async () => {
+  const { card, FADE } = await import('../src/editor.ts');
+  const { mkdtemp } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { execFileSync } = await import('node:child_process');
+  const dir = await mkdtemp(join(tmpdir(), 'rr-card-'));
+  // A still that already has the clean look's colour: fading through that colour must keep every frame light.
+  execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=0xf4f3fb:s=64x64', '-frames:v', '1', join(dir, 's.png')]);
+  await card(join(dir, 's.png'), 1, join(dir, 'c.mp4'), FADE.clean);
+  const out = execFileSync('ffmpeg', ['-v', 'error', '-i', join(dir, 'c.mp4'), '-vf', 'scale=1:1,format=gray', '-f', 'rawvideo', '-'], { maxBuffer: 1 << 20 });
+  assert.ok(out.length >= 25);
+  assert.ok(Math.min(...out) > 200, `darkest frame was ${Math.min(...out)}`);
+});

@@ -1,39 +1,66 @@
-# reporeel
+# RepoReel
 
-Paste a live link, get a short vertical video of the app working. **Early: you write the storyboard by hand for now.**
+Paste a GitHub repository link or a live website link. RepoReel opens the real app at phone size, tries its safe controls, keeps the moments where the screen visibly changes, and renders a 15 to 20 second video of the app working, with generated music, tap sounds, optional narration and subtitles. Nothing is invented: every scene is footage of what the app did when RepoReel used it. If it cannot find at least two real moments, it stops and says why instead of padding.
+
+**Status: a release candidate under test, not a launched service.** See [docs/STATUS.md](docs/STATUS.md) for exactly what has and has not been verified.
+
+## What you get
+
+`reel.mp4` plus `thumbnail.png`, `caption.txt` (a post caption), `captions.srt`, `captions.vtt`, `storyboard.json`, `story.txt` and, when narration is on, `narration.wav`.
+
+Options: shape (vertical 9:16, square 1:1, wide 16:9), size (1080 or 720), look (cinematic, clean, minimal), music (calm, upbeat, off), narration voice (8 synthetic espeak voices), length (short 15s, standard up to 20s), brand colour, title text, end text, and a PNG or JPEG logo.
+
+## Quick start
+
+Needs Node 22, ffmpeg, espeak-ng (for narration) and Chromium.
 
 ```
-npm run demo   # records examples/tasks.storyboard.json into out/demo/reel.mp4
-```
-
-Needs Node 22, ffmpeg and Chromium (`npx playwright install chromium`).
-
-Also the picking test: open a site at phone size, try its safe controls, and rank the
-moments where something visibly happens.
-
-```
-npm install
+npm ci
 npx playwright install chromium
-npm run pick -- https://your-site.example
-```
-
-Results land in `out/<site>/report.md` with before and after screenshots.
-
-On GitHub: **Actions → Picking test**. It runs the sites in `sites.txt`; download the `picks` artifact.
-
-- [Where the project stands and what is next](docs/HANDOFF.md)
-- [Competitor study](docs/COMPETITORS.md)
-
-## Make a reel from a repo link
-
-```
+npm run demo                      # films the bundled demo app into out/demo/reel.mp4
 npm run reel -- https://github.com/owner/repo
-npm run reel -- https://some-live-site.example   # or a live link directly
+npm run reel -- https://some-site.example --format square --style clean --voice us-female
 ```
 
-RepoReel reads the repo (description, topics, README intro), finds where it runs (the repo's website field, then GitHub Pages, then a static `index.html` in the repo), opens it at phone size, tries the safe controls, keeps the 3 moments that visibly change the screen, writes `storyboard.json` itself, and renders a 20s 1080x1920 video with generated music and tap sounds. Options: `--out <folder>`, `--music <file>` (a track you are allowed to use), `--silent`.
+CLI: `reel <link> [--out dir] [--format portrait|square|landscape] [--resolution 1080|720] [--style cinematic|clean|minimal] [--mood calm|upbeat] [--music file] [--voice id] [--length short|standard] [--accent #rrggbb] [--title text] [--cta text] [--logo file.png] [--silent] [--allow-local]`. It prints progress and exits non-zero with `FAILED: <reason>` on failure. `render <storyboard.json>` renders a hand-written storyboard.
 
-If it cannot find 2 or more real moments it stops with a plain-English reason instead of making a weak video.
+## The website
 
-On GitHub: Actions, "Make a reel", Run workflow, paste the link. The video is in the run's artifacts.
+```
+npm start                         # http://127.0.0.1:8080
+```
 
+Pages: home (make a video), job (progress, preview, downloads), history, account, docs, terms, privacy. Jobs run one at a time in a separate engine process with a 12 minute limit; the page shows real stages (checking, reading, finding, exploring, planning, filming).
+
+### Settings (environment variables)
+
+The server refuses to start on a wrong value and says which.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PORT`, `HOST` | 8080, 127.0.0.1 | Where to listen (the Docker image uses 0.0.0.0) |
+| `DATA_DIR` | `data` | Database, videos, backups. Must persist |
+| `PUBLIC_URL` | unset | `https://your.domain`; turns on sitemap, canonical links, structured data |
+| `COOKIE_SECURE` | auto | `1` forces the Secure cookie flag |
+| `TRUST_PROXY` | 0 | `1` only behind your own reverse proxy |
+| `RATE_PER_HOUR`, `RATE_PER_HOUR_SIGNED_IN` | 5, 15 | Videos per hour, per visitor or account |
+| `MAX_WAITING` | 20 | Queue length before "busy" |
+| `RETENTION_HOURS` | 24 | Videos are deleted after this |
+| `REQUESTS_PER_MINUTE` | 300 | Per-visitor request limit |
+| `BACKUP_EVERY_HOURS` | 24 | Database backup interval, 0 turns off, 7 kept |
+| `METRICS_TOKEN` | unset | 16+ characters; enables `/api/metrics` |
+| `GITHUB_TOKEN` | unset | Optional, raises GitHub's lookup limit |
+
+## Safety
+
+Never submits forms, logs in, buys, deletes or sends; stays on the page's own site; refuses private, loopback and link-local addresses at every redirect and for every sub-request; treats page and README text as data; stores passwords only as scrypt hashes. Details and the 20-point checklist: [docs/HARDENING.md](docs/HARDENING.md). Known gaps are listed in [docs/STATUS.md](docs/STATUS.md).
+
+## More
+
+- [Architecture](docs/ARCHITECTURE.md) · [API](docs/API.md) · [Deploying](docs/DEPLOY.md) · [Runbook](docs/RUNBOOK.md) · [Status](docs/STATUS.md)
+- [Third-party software and assets](THIRD_PARTY.md)
+- Tests: `npm test` (about 6 minutes, makes real videos), `npm run typecheck`, `npm run audit`.
+
+## Limitations
+
+Phone-width only. Sites that need a login, hide everything behind forms, or have no safe controls cannot be demonstrated and are refused with a reason. Narration uses a clearly synthetic voice. Single instance only: rate limits and the queue are in this process. Terms and privacy are drafts that need a lawyer. No email verification or password reset exists. No licence has been chosen yet (see THIRD_PARTY.md).

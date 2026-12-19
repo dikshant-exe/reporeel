@@ -41,12 +41,14 @@ if (process.argv[1]?.endsWith('cli.ts') && process.argv[2] === 'reel') {
   if (!input || input.startsWith('--')) throw new Error('Usage: npm run reel -- <github repo link or live site link> [--out <folder>] [--music <file>] [--silent]');
   if (flag('--format') && !['portrait', 'square', 'landscape'].includes(flag('--format')!)) throw new Error('--format must be portrait, square or landscape.');
   if (flag('--resolution') && !['720', '1080'].includes(flag('--resolution')!)) throw new Error('--resolution must be 720 or 1080.');
+  if (flag('--length') && !['short', 'standard'].includes(flag('--length')!)) throw new Error('--length must be short or standard.');
+  if (flag('--accent') && !/^#[0-9a-f]{6}$/i.test(flag('--accent')!)) throw new Error('--accent must look like #7c5cff.');
   if (flag('--mood') && !['calm', 'upbeat'].includes(flag('--mood')!)) throw new Error('--mood must be calm or upbeat.');
   // Last line of defence: no run may go on for ever, whatever the browser does.
   const watchdog = setTimeout(() => { console.error('FAILED: RepoReel gave up after 10 minutes without finishing.'); process.exit(1); }, 600_000);
   watchdog.unref();
   try {
-    const done = await reel(input, flag('--out') ?? 'out/reel', { music: flag('--music'), mood: flag('--mood') as 'calm' | 'upbeat' | undefined, voice: flag('--voice'), format: flag('--format') as 'portrait' | 'square' | 'landscape' | undefined, resolution: flag('--resolution') ? Number(flag('--resolution')) as 720 | 1080 : undefined, style: flag('--style') as 'cinematic' | 'clean' | 'minimal' | undefined, silent: args.includes('--silent'), allowLocal: args.includes('--allow-local'), onStage: (s, d) => console.error(`@@stage ${s}${d ? ` ${d}` : ''}`) });
+    const done = await reel(input, flag('--out') ?? 'out/reel', { music: flag('--music'), mood: flag('--mood') as 'calm' | 'upbeat' | undefined, voice: flag('--voice'), format: flag('--format') as 'portrait' | 'square' | 'landscape' | undefined, resolution: flag('--resolution') ? Number(flag('--resolution')) as 720 | 1080 : undefined, style: flag('--style') as 'cinematic' | 'clean' | 'minimal' | undefined, logo: flag('--logo'), length: flag('--length') as 'short' | 'standard' | undefined, brand: { accent: flag('--accent'), title: flag('--title'), cta: flag('--cta') }, silent: args.includes('--silent'), allowLocal: args.includes('--allow-local'), onStage: (s, d) => console.error(`@@stage ${s}${d ? ` ${d}` : ''}`) });
     console.log([...done.story, '', `Video: ${done.video}`, `Thumbnail: ${done.thumbnail}`, `Caption: ${done.caption}`, `Storyboard (edit it and run "npm run render"): ${done.storyboard}`, ...done.notes.map((n) => `- ${n}`)].join('\n'));
   } catch (error) {
     console.error(`FAILED: ${(error as Error).message}`);
@@ -61,7 +63,7 @@ if (process.argv[1]?.endsWith('cli.ts') && process.argv[2] === 'reel') {
   if (!file || file.startsWith('--')) throw new Error('Usage: npm run render -- <storyboard.json> [--url <link>] [--out <folder>] [--serve <folder>]');
   const local = args.includes('--serve') ? await serve(flag('--serve')!, 4173) : undefined;
   try {
-    const done = await renderFile(file, flag('--out') ?? 'out/reel', flag('--url'), { music: flag('--music'), mood: flag('--mood') as 'calm' | 'upbeat' | undefined, voice: flag('--voice'), format: flag('--format') as 'portrait' | 'square' | 'landscape' | undefined, resolution: flag('--resolution') ? Number(flag('--resolution')) as 720 | 1080 : undefined, silent: args.includes('--silent') });
+    const done = await renderFile(file, flag('--out') ?? 'out/reel', flag('--url'), { music: flag('--music'), mood: flag('--mood') as 'calm' | 'upbeat' | undefined, voice: flag('--voice'), format: flag('--format') as 'portrait' | 'square' | 'landscape' | undefined, resolution: flag('--resolution') ? Number(flag('--resolution')) as 720 | 1080 : undefined, logo: flag('--logo'), silent: args.includes('--silent') });
     console.log(`Video: ${done.video}\nThumbnail: ${done.thumbnail}\nCaption: ${done.caption}\n${done.notes.map((n) => `- ${n}`).join('\n')}`);
   } catch (error) {
     console.error(`FAILED: ${(error as Error).message}`);

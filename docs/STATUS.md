@@ -50,5 +50,10 @@ Tested: full suite (86 tests at the time) passed apart from one test of mine tha
 Looked at: one frame of each of square and wide (phone, caption, dots, title card) in the demo app. Not looked at: the slide-in animation in motion, 720 output by eye, the new options on the site in a browser, real websites in the new shapes.
 Not verified: that the layouts look right for sites with very wide or very tall pages; GitHub CI, Docker and end-to-end for this branch.
 
+## Brand and length (branch product-m8)
+Built: brand colour, title card text, end card text, a PNG/JPEG logo on the title and end cards (command line `--logo`, `--accent`, `--title`, `--cta`), and a short 15-second length (`--length short`). The site has options for colour, both texts and length. The logo has no upload on the site yet: it needs a file-upload route with its own limits, so it is command-line only for now.
+Tested: full suite 89/89. The logo check reads the first bytes, refuses SVG, refuses files over 1 MB; the site refuses bad colours, lengths and text (including text starting with a dash, which could be read as a flag).
+Looked at: a title card and an end card with an orange colour and a test logo. Not looked at: the options on the site in a browser, light colours on the clean look (contrast is not checked), a long title wrapping on the square and wide shapes.
+
 ## Not built yet
-Brand colour, logo, custom intro/outro text and link, video length choice, cursor styles, transitions between scenes, languages beyond the voice list, email verification and password reset, a public deployment (needs the owner's host), alerting on the metrics. See `docs/ARCHITECTURE.md`.
+Logo upload on the site, cursor styles, transitions between scenes, languages beyond the voice list, email verification and password reset, a public deployment (needs the owner's host), alerting on the metrics. See `docs/ARCHITECTURE.md`.

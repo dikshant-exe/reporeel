@@ -216,8 +216,14 @@ export function createApp(opts: AppOptions): { server: Server; db: Db; worker: W
         let voice = '';
         let format = '';
         let resolution = '';
+        let length = '';
+        let accent = '';
+        let title = '';
+        let cta = '';
         try {
-          const body = JSON.parse(await readBody(req)) as { link?: unknown; style?: unknown; music?: unknown; voice?: unknown; format?: unknown; resolution?: unknown };
+          const body = JSON.parse(await readBody(req)) as { link?: unknown; style?: unknown; music?: unknown; voice?: unknown; format?: unknown; resolution?: unknown; length?: unknown; accent?: unknown; title?: unknown; cta?: unknown };
+          const opt = (v: unknown) => (v === undefined || v === null ? '' : String(v).trim());
+          length = opt(body.length); accent = opt(body.accent); title = opt(body.title); cta = opt(body.cta);
           format = body.format === undefined || body.format === '' ? '' : String(body.format);
           resolution = body.resolution === undefined || body.resolution === '' ? '' : String(body.resolution);
           voice = body.voice === undefined || body.voice === '' ? '' : String(body.voice);
@@ -229,6 +235,11 @@ export function createApp(opts: AppOptions): { server: Server; db: Db; worker: W
         if (music && !['calm', 'upbeat', 'off'].includes(music)) return json(res, 400, { error: 'Music must be calm, upbeat or off.' });
         if (format && !['portrait', 'square', 'landscape'].includes(format)) return json(res, 400, { error: 'Format must be portrait, square or landscape.' });
         if (resolution && !['720', '1080'].includes(resolution)) return json(res, 400, { error: 'Resolution must be 720 or 1080.' });
+        if (length && !['short', 'standard'].includes(length)) return json(res, 400, { error: 'Length must be short or standard.' });
+        if (accent && !/^#[0-9a-f]{6}$/i.test(accent)) return json(res, 400, { error: 'Brand colour must look like #7c5cff.' });
+        for (const [name, v] of [['Title', title], ['End text', cta]] as const) {
+          if (v && !/^[\p{L}\p{N}][\p{L}\p{N} .,!?:'&+-]{0,39}$/u.test(v)) return json(res, 400, { error: `${name} must be 1 to 40 letters, numbers or basic punctuation, and cannot start with a symbol.` });
+        }
         if (voice && !VOICE_IDS.includes(voice)) return json(res, 400, { error: `Voice must be one of: ${VOICE_IDS.join(', ')}.` });
         if (voice && music === 'off') return json(res, 400, { error: 'Narration needs the audio track, so it cannot be combined with silent.' });
         if (!link || link.length > 300) return json(res, 400, { error: 'Paste a GitHub repository link or a website link.' });
@@ -243,7 +254,7 @@ export function createApp(opts: AppOptions): { server: Server; db: Db; worker: W
         if (db.waiting() >= maxWaiting) return json(res, 503, { error: 'RepoReel is busy right now. Try again in a few minutes.' });
         const id = randomBytes(12).toString('base64url');
         const deleteToken = randomBytes(18).toString('base64url');
-        db.add({ id, link, owner, userId: account?.id, deleteToken, options: JSON.stringify({ ...(style ? { style } : {}), ...(music ? { music } : {}), ...(voice ? { voice } : {}), ...(format ? { format } : {}), ...(resolution ? { resolution } : {}) }) });
+        db.add({ id, link, owner, userId: account?.id, deleteToken, options: JSON.stringify({ ...(style ? { style } : {}), ...(music ? { music } : {}), ...(voice ? { voice } : {}), ...(format ? { format } : {}), ...(resolution ? { resolution } : {}), ...(length ? { length } : {}), ...(accent ? { accent } : {}), ...(title ? { title } : {}), ...(cta ? { cta } : {}) }) });
         worker.poke();
         counters.jobsCreated++;
         log('job_created', { id, signedIn: !!account });

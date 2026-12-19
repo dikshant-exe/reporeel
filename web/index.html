@@ -15,6 +15,10 @@
 <label>Music<select id="music"><option value="">Calm (default)</option><option value="upbeat">Upbeat</option><option value="off">No music (silent)</option></select></label>
 <label>Shape<select id="format"><option value="">Vertical 9:16 (default)</option><option value="square">Square 1:1</option><option value="landscape">Wide 16:9</option></select></label>
 <label>Quality<select id="resolution"><option value="">Full HD 1080 (default)</option><option value="720">Smaller file, 720</option></select></label>
+<label>Length<select id="length"><option value="">Standard, up to 20s (default)</option><option value="short">Short, 15s</option></select></label>
+<label>Brand colour<input id="accent" type="color" value="#7c5cff"></label>
+<label>Title card text<input id="title" maxlength="40" placeholder="Default: the project name"></label>
+<label>End card text<input id="cta" maxlength="40" placeholder="Default: See the repo or Try it live"></label>
 <label>Narration<select id="voice"><option value="">None (default)</option><option value="us-female">English (US), female</option><option value="us-male">English (US), male</option><option value="uk-female">English (UK), female</option><option value="uk-male">English (UK), male</option><option value="es">Spanish</option><option value="fr">French</option><option value="de">German</option><option value="hi">Hindi</option></select></label></div></details>
 <p class="err" id="err" role="alert"></p><p class="hint">Free. No account. Works on public repositories and public sites that need no login.</p></section>
 <section><h2>How it works</h2><ol class="steps">
@@ -23,12 +27,12 @@
 <li><strong>It picks the best moments</strong><span>Only things it actually saw working. If it cannot find enough, it tells you why instead of padding the video.</span></li>
 <li><strong>It films and edits</strong><span>Real footage, captions, music and tap sounds, checked before you get it.</span></li></ol></section>
 <section><h2>What you get</h2><div class="grid">
-<div class="card"><h3>MP4 video</h3><p>1080 by 1920, about 15 to 20 seconds, ready for Reels, Shorts and TikTok.</p></div>
+<div class="card"><h3>MP4 video</h3><p>Vertical 1080 by 1920 by default, or square or wide, about 15 to 20 seconds. Ready for Reels, Shorts, TikTok and YouTube.</p></div>
 <div class="card"><h3>Thumbnail and caption</h3><p>A thumbnail and suggested post text with real topics as hashtags.</p></div>
 <div class="card"><h3>Editable storyboard</h3><p>A JSON file that shows every choice and why it was made.</p></div></div></section>
 <section><h2>Honest limits</h2><div class="grid">
 <div class="card"><h3>Public sites only</h3><p>It never logs in, buys, sends, deletes or submits a form, and it refuses private addresses.</p></div>
-<div class="card"><h3>Phone-size view</h3><p>Sites are filmed at phone width. Wide-screen and square formats are not available yet.</p></div>
+<div class="card"><h3>Phone-size view</h3><p>Sites are filmed at phone width. The video can be vertical, square or wide, and the phone sits inside the frame.</p></div>
 <div class="card"><h3>Not every site works</h3><p>Sites that need a login, or only react to dragging, may be refused with a clear reason.</p></div></div></section>
 <section><h2>Questions</h2>
 <details><summary>Does it need my code or a key?</summary><p>No. It only reads public information from GitHub and opens the live site. It never builds or runs repository code.</p></details>

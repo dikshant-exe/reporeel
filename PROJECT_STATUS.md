@@ -1,6 +1,6 @@
 # RepoReel: project status (frozen release candidate)
 
-Frozen at commit `6e3af06` on branch `release-candidate`, pull request #12 (open, not merged, targets `main`). Development is paused until a real release is planned. This file is the handoff; `docs/STATUS.md` is the detailed history of what was verified at each milestone.
+Frozen at the commit that contains this file (the last commit on) branch `release-candidate`, pull request #12 (open, not merged, targets `main`). Development is paused until a real release is planned. This file is the handoff; `docs/STATUS.md` is the detailed history of what was verified at each milestone.
 
 ## Product overview
 Paste a GitHub repository link or a live website link. RepoReel opens the real app at phone size, tries its safe controls, keeps the moments where the screen visibly changes, and renders a 15 to 20 second video of the app working, with generated music, tap sounds, optional narration, subtitles and optional branding. Every scene is footage of what the app really did. If fewer than two real moments are found it stops with a plain-English reason instead of padding. Shapes: 9:16, 1:1, 16:9. Sizes: 1080 and 720. It is a release candidate, not a launched service.
@@ -24,7 +24,7 @@ Link to video through the CLI and the website; three looks; calm/upbeat/no music
 
 ## Test and CI evidence
 - Local, last full run: `npx tsx --test test/*.test.ts` gave 135 of 135 passing (sandbox switched off locally because the build sandbox runs as root); `npx tsc --noEmit` clean; `npm audit --audit-level=high` 0 vulnerabilities. There is no linter.
-- GitHub Actions on `6e3af06` (verified by query): `CI` test (push and pull request) success, with the Chromium sandbox on; `audit` (both) success; `Docker image` success; `Picking test` success.
+- GitHub Actions on `6e3af06`, the last code commit before the freeze (verified by query): `CI` test (push and pull request) success, with the Chromium sandbox on; `audit` (both) success; `Docker image` success; `Picking test` success.
 - **Workflows that did not run on `6e3af06`:** `Website end to end` and `reel`. They are triggered by changes to their own files or by hand, and were not touched. `Website end to end` last passed on `bd9568d`. Nothing was re-run for the freeze.
 - Docker workflow evidence (from the run on `bd9568d`; the `6e3af06` run succeeded with the same steps): non-root user, `CapEff` zero, seccomp filter, sandbox ACTIVE from the running processes, server refuses to start unsandboxed, the egress script blocks the host and private IPv4 targets while a public site stays reachable, real h264 1080x1920 video.
 - Key regression tests: `test/symlinks.test.ts` (includes a real video of a malicious repo, read back with OCR; it fails against the old file server), `test/egress.test.ts`, `test/browser.test.ts`, `test/deletion.test.ts`, `test/ui.test.ts` (sign-up in a real browser), `test/security.test.ts`, `test/journey.test.ts`.
@@ -59,3 +59,6 @@ Link to video through the CLI and the website; three looks; calm/upbeat/no music
 - On GitHub runners CI sets `kernel.apparmor_restrict_unprivileged_userns=0` so the sandbox can run.
 - Rules that must keep holding: Chromium starts only in `src/browser.ts` (a test enforces it); no `--no-sandbox`; never submit, log in, buy or delete on a visited site; real footage only; no paid APIs; fail loudly; never merge without the owner's approval.
 - Start with the launch requirements above; do not add features before items 1 to 4 are done.
+
+## Freeze note
+The first CI run after adding this file failed one test, `test/deletion.test.ts` ("deleting an account while its video is being made"), because the stand-in engine finished before the slow runner started the deletion: a timing weakness in the test, not in the product. The test's engine now runs longer (8 s and 6 s); nothing in `src/` changed. See the final report for the CI result of that fix.

@@ -59,7 +59,7 @@ test('deleting an account while its video is being made stops the engine and its
     const done = await t.make(bob.cookie, 'fast-0');
     await until(() => t.app.db.get(done.id)?.status === 'done', 15_000, 'bob\'s fast job');
     const alice = await t.signUp('alice@example.com');
-    const slow = await t.make(alice.cookie, 'stubborn-3'); // would write reel.mp4 after 3 s, ignores SIGTERM
+    const slow = await t.make(alice.cookie, 'stubborn-8'); // would write reel.mp4 after 8 s; ignores SIGTERM. Long enough that a slow runner still has it running when the deletion starts
     await until(async () => (await pidsIn(t.pids)).engine.length === 2, 15_000, 'alice\'s engine to start');
     const { engine, browser } = await pidsIn(t.pids);
     const aliceEngine = engine[1]!, aliceBrowser = browser[1]!;
@@ -75,7 +75,7 @@ test('deleting an account while its video is being made stops the engine and its
     assert.equal(t.app.db.get(slow.id), undefined, 'no database record');
     assert.equal(await exists(join(t.dataDir, 'jobs', slow.id)), false, 'the job directory is removed');
     // ... and after the moment the engine WOULD have written its video:
-    await sleep(3500);
+    await sleep(8500);
     assert.equal(await exists(join(t.dataDir, 'jobs', slow.id)), false, 'nothing was recreated');
     assert.equal(await exists(join(t.dataDir, 'jobs', slow.id, 'reel.mp4')), false, 'no surviving video');
     assert.equal((await t.api(`/api/jobs/${slow.id}/files/reel.mp4`)).status, 404);
@@ -186,7 +186,7 @@ test('shutting the server down stops the engine and its browser; after a restart
   const dir = await mkdtemp(join(tmpdir(), 'rr-del-'));
   const first = await boot({}, dir);
   const h = await first.signUp('h@example.com');
-  const job = await first.make(h.cookie, 'stubborn-2');
+  const job = await first.make(h.cookie, 'stubborn-6');
   await until(async () => (await pidsIn(first.pids)).engine.length === 1, 15_000, 'engine');
   const one = await pidsIn(first.pids);
   await first.app.close();

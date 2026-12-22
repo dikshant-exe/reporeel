@@ -57,7 +57,7 @@ export interface Egress { url: string; server: Server; blocked: string[]; close(
 const HOP = new Set(['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'proxy-connection', 'te', 'trailer', 'transfer-encoding', 'upgrade']);
 const clean = (h: IncomingHttpHeaders): IncomingHttpHeaders => Object.fromEntries(Object.entries(h).filter(([k]) => !HOP.has(k.toLowerCase())));
 
-export async function startEgress(options: { resolver?: Resolver; idleSeconds?: number; dial?: (address: string, port: number) => Socket } = {}): Promise<Egress> {
+export async function startEgress(options: { /** Tests that drive RepoReel's own website (which needs POST). The engine never sets this: it must stay read-only. */ allowWrites?: boolean; resolver?: Resolver; idleSeconds?: number; dial?: (address: string, port: number) => Socket } = {}): Promise<Egress> {
   const resolver = options.resolver ?? systemResolver;
   const idle = (options.idleSeconds ?? 60) * 1000;
   const dial = options.dial ?? ((address, port) => connect({ host: address, port }));
@@ -69,7 +69,7 @@ export async function startEgress(options: { resolver?: Resolver; idleSeconds?: 
     let target: URL;
     try { target = new URL(req.url ?? ''); } catch { res.writeHead(400).end('absolute URL required'); return; }
     if (target.protocol !== 'http:') { res.writeHead(400).end('only http through this door (https uses CONNECT)'); return; }
-    if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method ?? '')) { blocked.push(`${req.method} ${target.host}`); res.writeHead(403).end('read-only'); return; }
+    if (!options.allowWrites && !['GET', 'HEAD', 'OPTIONS'].includes(req.method ?? '')) { blocked.push(`${req.method} ${target.host}`); res.writeHead(403).end('read-only'); return; }
     const d = await decide(target.hostname, Number(target.port || 80), resolver);
     if (!d.ok) { blocked.push(`${target.host}: ${d.reason}`); res.writeHead(403).end('blocked'); return; }
     const upPort = Number(target.port || 80);

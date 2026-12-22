@@ -20,7 +20,7 @@ The list comes from a popular post on why AI-written apps break in production. E
 | 14 | Zero error handling | Every request is wrapped, jobs fail with a plain-English reason, the engine runs in a separate process with a 12 minute limit, crashed jobs are retried once, unhandled errors are logged. | `server.test.ts` |
 | 15 | No logs or monitoring | One JSON log line per action (no passwords, links or addresses). `/api/health` for uptime checks. `/api/metrics` (needs `METRICS_TOKEN`) reports counts, queue age and average job time. Open: nothing watches the metrics or alerts you. Connect your own uptime monitor. | `security.test.ts` |
 | 16 | No backups or rollback | A consistent backup of the database daily (7 kept) and on demand with `npm run backup`. Open: backups are on the same disk. Copy `data/backups` somewhere else. Videos are temporary by design. Rollback is by redeploying a previous commit or image. | `security.test.ts` |
-| 17 | No tests | 131 automated tests (the number `npm test` prints), run on every push. | CI |
+| 17 | No tests | 135 automated tests (the number `npm test` prints), run on every push. | CI |
 | 18 | Copy-paste, no structure | One module per job (see `docs/ARCHITECTURE.md`). | |
 | 19 | Prompt fix equals new bugs | Every bug found by a real run got a test first (redirects, hangs, blank-scene check, and others). | git history |
 | 20 | Can't debug your own code | `docs/RUNBOOK.md` says where to look and what to do. | |
@@ -51,7 +51,8 @@ The list comes from a popular post on why AI-written apps break in production. E
 
 ## What is still open or weak
 - DNS rebinding was **not** exercised against a real hostile DNS server. It was tested with a stand-in resolver that answers "public" once and "loopback" afterwards, through real Chromium and the real proxy. RepoReel does not claim that an application-level DNS check alone prevents rebinding; that is why egress filtering is mandatory.
-- The connection-checking proxy (`src/egress.ts`) is code written for this project. It handles plain HTTP and `CONNECT` tunnels only. It has not been reviewed by a third party.
+- The connection-checking proxy (`src/egress.ts`) is code written for this project. It handles plain HTTP and `CONNECT` tunnels only. It refuses non-GET methods for plain http, but cannot see inside HTTPS tunnels, so "never submit anything" for https sites is enforced by the page-level request guard in `src/safety.ts` and the explorer, not by the proxy.
+- The IPv6 part of `docker/egress-firewall.sh` is untested on a live IPv6 network. It has not been reviewed by a third party.
 - `docker/seccomp-chromium.json` is a denylist profile written for this project; Docker's default is a stricter allowlist. Chromium cannot start its sandbox under Docker's default profile without extra privileges, so this is the trade made instead of switching the sandbox off.
 - The sandbox was verified active (a non-root user, renderer with a seccomp filter, `no-new-privs` and its own user namespace) in this build environment and is checked in the Docker workflow. The GPU process is not seccomp-sandboxed in headless software rendering; that is Chromium's behaviour, not a setting here.
 - Registration answers identically whether or not an email exists, and signs nobody in. A person who then tries to sign in with an email that already exists gets "wrong email or password", so the existence of an account can still be inferred by someone willing to register and then sign in. Fully hiding it needs email verification, which does not exist.

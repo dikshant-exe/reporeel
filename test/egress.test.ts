@@ -176,3 +176,25 @@ test('real Chromium: a hostile name that turns to loopback after the first answe
     assert.ok(eg.blocked.length > 0);
   } finally { await browser.close(); await eg.close(); outside.server.close(); internal.server.close(); }
 });
+
+test('proxy decisions for IPv6: public v6 passes, loopback/ULA/link-local/mapped/6to4 answers are refused, mixed answers refused', async () => {
+  const ok = await decide('v6.example', 443, async () => ['2606:4700:4700::1111']);
+  assert.deepEqual(ok, { ok: true, address: '2606:4700:4700::1111' });
+  for (const bad of ['::1', 'fd00::1', 'fe80::1', '::ffff:10.0.0.1', '::ffff:7f00:1', '2002:7f00:1::', '::7f00:1', '64:ff9b::a00:1'])
+    assert.equal((await decide('v6.example', 443, async () => [bad])).ok, false, bad);
+  assert.equal((await decide('v6.example', 443, async () => ['2606:4700:4700::1111', 'fd00::1'])).ok, false, 'one private answer refuses the name');
+  for (const lit of ['[::1]', '[fd00::1]', '[::ffff:127.0.0.1]', '[::7f00:1]']) assert.equal((await decide(lit, 80)).ok, false, lit);
+});
+
+test('proxy does not follow redirects itself and refuses non-GET plain http, CONNECT to private literals, and absolute-URL tricks', async () => {
+  const eg = await startEgress({ resolver: async () => ['93.184.216.34'], dial: () => { throw new Error('must not dial'); } });
+  const raw = (payload: string) => new Promise<string>((resolve) => { const s = connect(Number(new URL(eg.url).port), '127.0.0.1'); let d = ''; s.on('data', (c) => (d += c)); s.on('close', () => resolve(d)); s.on('error', () => resolve(d)); s.write(payload); setTimeout(() => s.destroy(), 800); });
+  try {
+    assert.match(await raw('POST http://x.example/ HTTP/1.1\r\nHost: x.example\r\nContent-Length: 0\r\n\r\n'), /403/);
+    assert.match(await raw('CONNECT 169.254.169.254:80 HTTP/1.1\r\nHost: x\r\n\r\n'), /403/);
+    assert.match(await raw('CONNECT [::1]:80 HTTP/1.1\r\nHost: x\r\n\r\n'), /403/);
+    assert.match(await raw('CONNECT 127.0.0.1:22 HTTP/1.1\r\nHost: x\r\n\r\n'), /403/);
+    assert.match(await raw('GET http://[::7f00:1]/ HTTP/1.1\r\nHost: x\r\n\r\n'), /403/);
+    assert.match(await raw('GET /relative HTTP/1.1\r\nHost: x\r\n\r\n'), /400/);
+  } finally { await eg.close(); }
+});

@@ -295,3 +295,22 @@ test('an Origin of "null", an unparseable one, or another site is refused on pur
     assert.equal(none.status, 401, 'no Origin header (a script or curl) is not a browser cross-site request');
   } finally { await app.close(); }
 });
+
+test('logs hold no passwords, emails, session tokens, links or delete codes after sign-up, job, and account deletion', async () => {
+  const lines: string[] = [];
+  const orig = console.log; console.log = (...a: unknown[]) => { lines.push(a.join(' ')); };
+  delete process.env.REPOREEL_QUIET;
+  const { app, api } = await boot();
+  try {
+    const email = 'logleak@example.com', password = 'zebra-Quartz-77-secret';
+    await api('/api/register', { method: 'POST', body: JSON.stringify({ email, password }) });
+    const login = await api('/api/login', { method: 'POST', body: JSON.stringify({ email, password }) });
+    const cookie = (login.headers.get('set-cookie') ?? '').split(';')[0]!;
+    const job = (await (await api('/api/jobs', { method: 'POST', cookie, body: JSON.stringify({ link: 'https://github.com/owner-secretname/repo-secretname' }) })).json()) as { id: string; deleteToken: string };
+    await api('/api/login', { method: 'POST', body: JSON.stringify({ email, password: 'wrong-wrong-wrong' }) });
+    await api('/api/me', { method: 'DELETE', cookie, body: JSON.stringify({ password }) });
+    const all = lines.join('\n');
+    assert.ok(all.length > 0, 'something was logged');
+    for (const secret of [password, email, cookie.split('=')[1]!, 'secretname', job.deleteToken]) assert.ok(!all.includes(secret), `log contains ${secret.slice(0, 6)}…`);
+  } finally { console.log = orig; process.env.REPOREEL_QUIET = '1'; await app.close(); }
+});

@@ -2,7 +2,7 @@
 
 Paste a GitHub repository link or a live website link. RepoReel opens the real app at phone size, tries its safe controls, keeps the moments where the screen visibly changes, and renders a 15 to 20 second video of the app working, with generated music, tap sounds, optional narration and subtitles. Nothing is invented: every scene is footage of what the app did when RepoReel used it. If it cannot find at least two real moments, it stops and says why instead of padding.
 
-**Status: a release candidate under test, not a launched service.** See [docs/STATUS.md](docs/STATUS.md) for exactly what has and has not been verified.
+**Status: a release candidate under test, not a launched service.** See [PROJECT_STATUS.md](PROJECT_STATUS.md) for the frozen state, limitations and launch requirements, and [docs/STATUS.md](docs/STATUS.md) for exactly what has and has not been verified.
 
 ## What you get
 

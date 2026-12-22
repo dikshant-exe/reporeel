@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
+import { allowLocalOrigin } from '../src/egress.ts';
+import { launchBrowser } from '../src/browser.ts';
 import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -21,6 +23,7 @@ async function hostile(body: string) {
     res.writeHead(200, { 'content-type': 'text/html' }).end(`<!doctype html><title>t</title>${body}`);
   });
   const port = await listen(site);
+  allowLocalOrigin(`http://127.0.0.1:${port}/`); // only the page's own port; the "elsewhere" port stays unreachable
   return { url: `http://127.0.0.1:${port}/`, mine, other, close: () => { site.close(); elsewhere.close(); } };
 }
 
@@ -86,13 +89,13 @@ test('a failed run leaves no video behind', T, async () => {
 });
 
 test('a page cannot make the browser reach a private network address', async () => {
-  const { chromium } = await import('playwright');
   const { guard } = await import('../src/safety.ts');
   const html = '<!doctype html><img id="a" src="http://169.254.169.254/x.png"><img id="b" src="http://10.0.0.5/y.png"><p>hi</p>';
   const site = createServer((_, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(html));
   await new Promise<void>((done) => site.listen(0, '127.0.0.1', done));
   const origin = `http://127.0.0.1:${(site.address() as { port: number }).port}`;
-  const browser = await chromium.launch();
+  allowLocalOrigin(origin);
+  const browser = await launchBrowser();
   try {
     const context = await browser.newContext();
     const blocked = await guard(context, origin);

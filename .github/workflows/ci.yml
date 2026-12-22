@@ -16,9 +16,12 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - name: Install ffmpeg and a voice engine
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng tesseract-ocr
       - run: npm run typecheck
-      - run: npm test
+      - name: Tests (the Chromium sandbox is verified in the Docker workflow, where the container is configured for it; GitHub's shared runners restrict unprivileged user namespaces)
+        env:
+          REPOREEL_UNSANDBOXED_DEV: '1'
+        run: npm test
   audit:
     runs-on: ubuntu-latest
     timeout-minutes: 5

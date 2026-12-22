@@ -4,6 +4,7 @@ import { mkdtemp, readFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
+import { allowLocalOrigin } from '../src/egress.ts';
 import { render } from '../src/render.ts';
 import { serve } from '../src/serve.ts';
 import { verify } from '../src/verify.ts';
@@ -33,6 +34,7 @@ test('refuses to tap anything that submits a form or sounds destructive', { time
   const server = createServer((req, res) => { seen.push(`${req.method} ${req.url}`); res.writeHead(200, { 'content-type': 'text/html' }).end(html); });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
+  allowLocalOrigin(url); // this test's own site is the one local address the browser may reach
   try {
     for (const [target, reason] of [['form button', /submit a form/], ['#d', /deletes, buys, sends/]] as const) {
       const sb = await example();

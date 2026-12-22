@@ -1,5 +1,5 @@
-import { chromium } from 'playwright';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { launchBrowser } from './browser.ts';
 import { join, resolve } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -49,7 +49,7 @@ export async function render(input: unknown, outDir: string, opts: RenderOptions
   const parts: string[] = [];
   const taps: number[] = [];
 
-  const browser = await chromium.launch();
+  const browser = await launchBrowser();
   let blocked: string[] = [];
   let stills!: Awaited<ReturnType<typeof renderStills>>;
   try {

@@ -5,6 +5,7 @@ import { fetchFacts, parseRepo, resolveTarget, type Facts } from './repo.ts';
 import { render, type Delivered, type RenderOptions } from './render.ts';
 import { scout } from './scout.ts';
 import type { Style } from './storyboard.ts';
+import { allowLocalOrigin } from './egress.ts';
 import { finalUrl } from './netguard.ts';
 import { serve } from './serve.ts';
 
@@ -38,7 +39,8 @@ export async function reel(input: string, outDir: string, opts: ReelOptions = {}
         url = local.url;
       } else url = target.url; // already checked and redirect-resolved by resolveTarget
     } else if (/^https?:\/\//i.test(input.trim())) {
-      url = opts.allowLocal ? new URL(input.trim()).href : (await finalUrl(input)).href;
+      if (opts.allowLocal) { url = new URL(input.trim()).href; allowLocalOrigin(url); } // development only: exactly this host and port
+      else url = (await finalUrl(input)).href;
       story.push(`Live site: ${url}`);
     } else {
       throw new Error(`"${input}" is not a GitHub repo link (like https://github.com/owner/repo) or a live site link (starting with http:// or https://).`);

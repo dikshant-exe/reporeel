@@ -31,6 +31,8 @@ export interface AppOptions {
   perHourSignedIn?: number;
   /** Requests of any kind one visitor may make a minute. */
   perMinute?: number;
+  /** Minutes a job folder with no database row is kept before the sweep removes it (an upload may still be waiting for its row). Default 60. */
+  orphanGraceMinutes?: number;
   /** Secret for /api/metrics. Without it the endpoint is off. */
   metricsToken?: string;
   /** Send cookies only over https (set when the site is served over https). */
@@ -56,6 +58,14 @@ const SECURITY = {
 function keepNewest(dir: string, keep: number): void {
   const all = readdirSync(dir).filter((f) => f.endsWith('.sqlite')).sort();
   for (const old of all.slice(0, Math.max(0, all.length - keep))) rmSync(join(dir, old));
+}
+
+/** True only when an Origin header names exactly this server. "null", empty, or unparseable values are not the same origin. */
+export function sameOrigin(origin: string, host: string | undefined): boolean {
+  try {
+    const u = new URL(origin);
+    return (u.protocol === 'http:' || u.protocol === 'https:') && !!host && u.host === host;
+  } catch { return false; }
 }
 
 export function createApp(opts: AppOptions): { server: Server; db: Db; worker: Worker; close(): Promise<void>; sweep(): Promise<number> } {
@@ -150,7 +160,8 @@ export function createApp(opts: AppOptions): { server: Server; db: Db; worker: W
       counters.requests++;
       if (!requests.take(who(req))) { counters.rejected429++; return json(res, 429, { error: 'Too many requests. Slow down for a minute.' }); }
       // A browser sends Origin on cross-site writes. If it names another site, the request did not come from our pages.
-      if (req.method !== 'GET' && req.method !== 'HEAD' && req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) {
+      // "Origin: null" (sandboxed frames, some redirects, local files) and anything that is not a web address are refused on purpose.
+      if (req.method !== 'GET' && req.method !== 'HEAD' && req.headers.origin !== undefined && !sameOrigin(String(req.headers.origin), req.headers.host)) {
         return json(res, 403, { error: 'This request came from another website and was refused.' });
       }
       if (path.startsWith('/api/') && req.method !== 'GET') res.on('finish', () => log('api', { method: req.method, path: path.replace(/[\w-]{16,}/g, ':id'), status: res.statusCode, who: who(req).slice(0, 8) }));
@@ -163,11 +174,13 @@ export function createApp(opts: AppOptions): { server: Server; db: Db; worker: W
         if (!email) return json(res, 400, { error: 'Enter a valid email address.' });
         const bad = checkPassword(b.password);
         if (bad) return json(res, 400, { error: bad });
-        if (db.userByEmail(email)) return json(res, 409, { error: 'That email already has an account. Sign in instead.' });
-        const id = randomBytes(12).toString('base64url');
-        db.addUser({ id, email, hash: await hashPassword(b.password as string) });
-        log('user_created');
-        return send(res, 201, { email }, 'application/json', { 'set-cookie': setSession(req, res, id) });
+        // The answer is the same whether or not the email already has an account, and nobody is signed in by registering: the
+        // person signs in next (the website does it for them). The scrypt work is done either way so the timing does not differ.
+        const hash = await hashPassword(b.password as string);
+        if (!db.userByEmail(email)) {
+          try { db.addUser({ id: randomBytes(12).toString('base64url'), email, hash }); log('user_created'); } catch { /* the same email registered at the same moment: same answer */ }
+        }
+        return json(res, 201, { email, next: 'signin' });
       }
       if (path === '/api/login' && req.method === 'POST') {
         let b: { email?: unknown; password?: unknown };
@@ -195,7 +208,7 @@ export function createApp(opts: AppOptions): { server: Server; db: Db; worker: W
         try { b = JSON.parse(await readBody(req)); } catch { /* handled below */ }
         const full = db.userByEmail(u.email)!;
         if (!logins.take(`ip:${who(req)}`) || !(await verifyPassword(typeof b.password === 'string' ? b.password.slice(0, 200) : '', full.hash))) return json(res, 403, { error: 'Enter your password to delete your account.' });
-        for (const id of db.deleteUser(u.id)) await rm(worker.jobDir(id), { recursive: true, force: true });
+        if (!(await deleteAccount(u.id))) return json(res, 503, { error: 'Your video is still being stopped. Your account is locked and will finish deleting; try again in a minute.' });
         log('user_deleted');
         return send(res, 200, { deleted: true }, 'application/json', { 'set-cookie': clearCookie(req) });
       }
@@ -271,7 +284,8 @@ export function createApp(opts: AppOptions): { server: Server; db: Db; worker: W
           try { logoKind = await checkLogo(tmp); } catch (e) { await rm(dir, { recursive: true, force: true }); return json(res, 400, { error: (e as Error).message }); }
           await rename(tmp, join(dir, `logo-input.${logoKind}`));
         }
-        db.add({ id, link, owner, userId: account?.id, deleteToken, options: JSON.stringify({ ...(style ? { style } : {}), ...(music ? { music } : {}), ...(voice ? { voice } : {}), ...(format ? { format } : {}), ...(resolution ? { resolution } : {}), ...(length ? { length } : {}), ...(accent ? { accent } : {}), ...(title ? { title } : {}), ...(cta ? { cta } : {}), ...(logoKind ? { logo: logoKind } : {}) }) });
+        const added = db.add({ id, link, owner, userId: account?.id, deleteToken, options: JSON.stringify({ ...(style ? { style } : {}), ...(music ? { music } : {}), ...(voice ? { voice } : {}), ...(format ? { format } : {}), ...(resolution ? { resolution } : {}), ...(length ? { length } : {}), ...(accent ? { accent } : {}), ...(title ? { title } : {}), ...(cta ? { cta } : {}), ...(logoKind ? { logo: logoKind } : {}) }) });
+        if (!added) { await rm(worker.jobDir(id), { recursive: true, force: true }); return json(res, 401, { error: 'Sign in first.' }); }
         worker.poke();
         counters.jobsCreated++;
         log('job_created', { id, signedIn: !!account });
@@ -328,10 +342,34 @@ export function createApp(opts: AppOptions): { server: Server; db: Db; worker: W
     }
   });
 
-  /** Deletes finished jobs and their files after the retention time. */
+  /**
+   * Deletes an account in an order that cannot leave a video behind:
+   *  1. mark it deleting (no sign-in, no new jobs, queued jobs cancelled, the worker will not claim its jobs);
+   *  2. stop its running job: the engine and its browser (whole process group), bounded wait, then SIGKILL;
+   *  3. only when they are gone, delete the job folders and the database rows.
+   * If step 2 cannot be confirmed, nothing is deleted and false is returned; the mark stays, so it is finished on the next try or at startup.
+   */
+  async function deleteAccount(userId: string): Promise<boolean> {
+    const { jobs } = db.beginDeleteUser(userId);
+    if (!(await worker.stopJobsOf(userId))) { log('user_delete_waiting', { reason: 'engine did not stop in time' }); return false; }
+    for (const id of jobs) await rm(worker.jobDir(id), { recursive: true, force: true });
+    db.deleteUser(userId);
+    return true;
+  }
+  /** Finishes deletions that were interrupted (a restart half way). Runs once at startup, after leftover engines are stopped. */
+  async function finishPendingDeletions(): Promise<number> {
+    let n = 0;
+    for (const id of db.usersBeingDeleted()) if (await deleteAccount(id)) n++;
+    return n;
+  }
+
+  const orphanGrace = (opts.orphanGraceMinutes ?? 60) * 60_000;
+  /** Deletes finished jobs and their files after the retention time, and folders that no job row owns any more. */
   async function sweep(): Promise<number> {
     const old = db.expired(Date.now() - retention);
     for (const j of old) { await rm(worker.jobDir(j.id), { recursive: true, force: true }); db.remove(j.id); }
+    const orphans = await worker.sweepOrphans(orphanGrace);
+    if (orphans) log('orphans_removed', { count: orphans });
     return old.length;
   }
   const timer = setInterval(() => void sweep().catch(() => {}), 3600_000);
@@ -340,6 +378,7 @@ export function createApp(opts: AppOptions): { server: Server; db: Db; worker: W
   const backupTimer = every > 0 ? setInterval(() => { try { db.backup(join(opts.dataDir, 'backups', `reporeel-${Date.now()}.sqlite`)); keepNewest(join(opts.dataDir, 'backups'), 7); log('backup_done'); } catch (e) { log('backup_failed', { message: (e as Error).message }); } }, every * 3600_000) : undefined;
   backupTimer?.unref();
   worker.start();
+  void worker.reapLeftovers().then(finishPendingDeletions).then(() => sweep()).catch(() => {});
 
   return {
     server, db, worker, sweep,

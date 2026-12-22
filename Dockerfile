@@ -7,9 +7,12 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 COPY src ./src
+COPY scripts/sandbox-check.ts ./scripts/sandbox-check.ts
 COPY web ./web
 COPY assets ./assets
 COPY tsconfig.json ./
+# Runs as the unprivileged user pwuser, never root: Chromium refuses to sandbox itself as root, and RepoReel refuses to start with the
+# sandbox disabled when NODE_ENV=production. Start the container with docker/seccomp-chromium.json (see docker/README.md and docs/DEPLOY.md).
 # Videos, the database and backups live in /data. Mount a volume there.
 RUN mkdir -p /data && chown -R pwuser:pwuser /data /app
 USER pwuser

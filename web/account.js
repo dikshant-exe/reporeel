@@ -15,7 +15,7 @@
   });
   $('reg').addEventListener('submit', function (e) {
     e.preventDefault(); $('rerr').textContent = '';
-    post('/api/register', { email: $('re').value, password: $('rp').value }).then(function (m) { show(m.email); }).catch(function (x) { $('rerr').textContent = x.message; });
+    post('/api/register', { email: $('re').value, password: $('rp').value }).then(function () { return post('/api/login', { email: $('re').value, password: $('rp').value }); }).then(function (m) { show(m.email); }).catch(function (x) { $('rerr').textContent = /Wrong email/.test(x.message) ? 'Could not sign you in. If you already have an account with this email, use Sign in above.' : x.message; });
   });
   $('logout').addEventListener('click', function () { post('/api/logout').then(function () { show(null); }); });
   $('del').addEventListener('submit', function (e) {

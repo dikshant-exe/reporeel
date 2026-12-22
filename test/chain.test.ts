@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { allowLocalOrigin } from '../src/egress.ts';
 import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,6 +15,7 @@ test('finds controls that only appear after typing and pressing Enter, and build
   const server = createServer((req, res) => { methods.push(req.method!); res.writeHead(200, { 'content-type': 'text/html' }).end(html); });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
+  allowLocalOrigin(url);
   try {
     const found = await scout(url, await mkdtemp(join(tmpdir(), 'reporeel-')));
     const input = found.trials.find((t) => t.kind === 'input');

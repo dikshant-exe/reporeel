@@ -57,6 +57,8 @@ export class Db {
        alter table jobs add column delete_token text not null default '';
        create index jobs_user on jobs(user_id, created);
        create index jobs_owner on jobs(owner, created);`,
+      // Step 4: an account being deleted is marked first, so nothing new can start for it while its work is stopped.
+      'alter table users add column deleting integer not null default 0',
     ];
     if (at === 1 && !this.hasColumn('jobs', 'options')) at = 1; // step 2 still to run
     if (at === 1 && this.hasColumn('jobs', 'options')) at = 2;
@@ -90,10 +92,10 @@ export class Db {
     this.db.prepare('insert into users (id, email, hash, created) values (?, ?, ?, ?)').run(user.id, user.email, user.hash, Date.now());
   }
   userByEmail(email: string): { id: string; email: string; hash: string } | undefined {
-    return this.db.prepare('select id, email, hash from users where email = ?').get(email) as { id: string; email: string; hash: string } | undefined;
+    return this.db.prepare('select id, email, hash from users where email = ? and deleting = 0').get(email) as { id: string; email: string; hash: string } | undefined;
   }
   user(id: string): { id: string; email: string; created: number } | undefined {
-    return this.db.prepare('select id, email, created from users where id = ?').get(id) as { id: string; email: string; created: number } | undefined;
+    return this.db.prepare('select id, email, created from users where id = ? and deleting = 0').get(id) as { id: string; email: string; created: number } | undefined;
   }
   addSession(tokenHash: string, userId: string, ttlMs: number): void {
     const now = Date.now();
@@ -101,11 +103,33 @@ export class Db {
     this.db.prepare('insert into sessions (token, user_id, created, expires) values (?, ?, ?, ?)').run(tokenHash, userId, now, now + ttlMs);
   }
   sessionUser(tokenHash: string): string | undefined {
-    const r = this.db.prepare('select user_id from sessions where token = ? and expires > ?').get(tokenHash, Date.now()) as { user_id: string } | undefined;
+    const r = this.db.prepare('select user_id from sessions where token = ? and expires > ? and user_id in (select id from users where deleting = 0)').get(tokenHash, Date.now()) as { user_id: string } | undefined;
     return r?.user_id;
   }
   endSession(tokenHash: string): void { this.db.prepare('delete from sessions where token = ?').run(tokenHash); }
-  /** Removes the account and its sessions; returns the ids of its jobs so their files can be deleted too. */
+  /**
+   * Step 1 of deleting an account: from now on the person cannot sign in, no new job can be added for the account,
+   * the worker will not claim its queued jobs, and its queued jobs are cancelled. Returns the ids of its jobs.
+   */
+  beginDeleteUser(id: string): { jobs: string[] } {
+    this.db.exec('begin immediate');
+    try {
+      this.db.prepare('update users set deleting = 1 where id = ?').run(id);
+      this.db.prepare('delete from sessions where user_id = ?').run(id);
+      this.db.prepare("update jobs set status = 'failed', error = 'Cancelled: the account was deleted.', finished = ?, stage = 'failed' where user_id = ? and status = 'queued'").run(Date.now(), id);
+      this.db.exec('commit');
+    } catch (e) { this.db.exec('rollback'); throw e; }
+    return { jobs: (this.db.prepare('select id from jobs where user_id = ?').all(id) as { id: string }[]).map((j) => j.id) };
+  }
+  /** Accounts whose deletion was started but not finished (for example the server stopped half way). */
+  usersBeingDeleted(): string[] {
+    return (this.db.prepare('select id from users where deleting = 1').all() as { id: string }[]).map((u) => u.id);
+  }
+  /** Job rows of this account that are still marked running. */
+  runningJobsOf(userId: string): string[] {
+    return (this.db.prepare("select id from jobs where user_id = ? and status = 'running'").all(userId) as { id: string }[]).map((j) => j.id);
+  }
+  /** Removes the account and its sessions; returns the ids of its jobs so their files can be deleted too. Call only after its engine has stopped. */
   deleteUser(id: string): string[] {
     const jobs = (this.db.prepare('select id from jobs where user_id = ?').all(id) as { id: string }[]).map((j) => j.id);
     this.db.prepare('delete from jobs where user_id = ?').run(id);
@@ -127,15 +151,22 @@ export class Db {
     };
   }
 
-  add(job: Pick<Job, 'id' | 'link' | 'owner'> & { options?: string; userId?: string; deleteToken?: string }): void {
-    this.db.prepare('insert into jobs (id, link, status, owner, created, options, user_id, delete_token) values (?, ?, ?, ?, ?, ?, ?, ?)').run(job.id, job.link, 'queued', job.owner, Date.now(), job.options ?? '{}', job.userId ?? '', job.deleteToken ?? '');
+  /** Adds a job. For a signed-in account this is refused (returns false) if the account is being deleted. */
+  add(job: Pick<Job, 'id' | 'link' | 'owner'> & { options?: string; userId?: string; deleteToken?: string }): boolean {
+    const userId = job.userId ?? '';
+    if (userId) {
+      const live = this.db.prepare('select 1 as ok from users where id = ? and deleting = 0').get(userId);
+      if (!live) return false;
+    }
+    this.db.prepare('insert into jobs (id, link, status, owner, created, options, user_id, delete_token) values (?, ?, ?, ?, ?, ?, ?, ?)').run(job.id, job.link, 'queued', job.owner, Date.now(), job.options ?? '{}', userId, job.deleteToken ?? '');
+    return true;
   }
   get(id: string): Job | undefined {
     return this.db.prepare('select * from jobs where id = ?').get(id) as unknown as Job | undefined;
   }
   /** Takes the oldest waiting job. Only one worker loop runs, so a plain update is enough. */
   claim(): Job | undefined {
-    const next = this.db.prepare("select * from jobs where status = 'queued' order by created limit 1").get() as unknown as Job | undefined;
+    const next = this.db.prepare("select * from jobs where status = 'queued' and user_id not in (select id from users where deleting = 1) order by created limit 1").get() as unknown as Job | undefined;
     if (!next) return undefined;
     this.db.prepare("update jobs set status = 'running', started = ?, attempts = attempts + 1, stage = 'checking' where id = ?").run(Date.now(), next.id);
     return this.get(next.id);
@@ -143,6 +174,8 @@ export class Db {
   stage(id: string, stage: string, detail = ''): void {
     this.db.prepare('update jobs set stage = ?, detail = ? where id = ?').run(stage, detail.slice(0, 300), id);
   }
+  /** Every job folder name the database knows about, for the orphan sweep. */
+  hasJob(id: string): boolean { return !!this.db.prepare('select 1 as ok from jobs where id = ?').get(id); }
   finish(id: string, status: 'done' | 'failed', error = '', story = ''): void {
     this.db.prepare('update jobs set status = ?, error = ?, story = ?, finished = ?, stage = ? where id = ?').run(status, error.slice(0, 1500), story, Date.now(), status, id);
   }

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { allowLocalOrigin } from '../src/egress.ts';
 import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,6 +17,7 @@ test('explores a site without writing to it, and picks the real moments', { time
   server.on('upgrade', (req, socket) => { seen.push(`UPGRADE ${req.url}`); socket.destroy(); });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   const { port } = server.address() as { port: number };
+  allowLocalOrigin(`http://127.0.0.1:${port}/`);
   const out = await mkdtemp(join(tmpdir(), 'reporeel-'));
   try {
     await pick(`http://127.0.0.1:${port}/`, out);

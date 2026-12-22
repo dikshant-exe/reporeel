@@ -45,7 +45,7 @@ The server refuses to start on a wrong value and says which.
 | `TRUST_PROXY` | 0 | `1` only behind your own reverse proxy |
 | `RATE_PER_HOUR`, `RATE_PER_HOUR_SIGNED_IN` | 5, 15 | Videos per hour, per visitor or account |
 | `MAX_WAITING` | 20 | Queue length before "busy" |
-| `RETENTION_HOURS` | 24 | Videos are deleted after this |
+| `RETENTION_HOURS` | 24 | Videos are deleted after this (1 to 720 hours) |
 | `REQUESTS_PER_MINUTE` | 300 | Per-visitor request limit |
 | `BACKUP_EVERY_HOURS` | 24 | Database backup interval, 0 turns off, 7 kept |
 | `METRICS_TOKEN` | unset | 16+ characters; enables `/api/metrics` |
@@ -53,7 +53,9 @@ The server refuses to start on a wrong value and says which.
 
 ## Safety
 
-Never submits forms, logs in, buys, deletes or sends; stays on the page's own site; refuses private, loopback and link-local addresses at every redirect and for every sub-request; treats page and README text as data; stores passwords only as scrypt hashes. Details and the 20-point checklist: [docs/HARDENING.md](docs/HARDENING.md). Known gaps are listed in [docs/STATUS.md](docs/STATUS.md).
+Never submits forms, logs in, buys, deletes or sends; stays on the page's own site; refuses links to private, loopback and link-local addresses and checks every redirect; sends every browser request through a small connection-checking proxy that only connects to public addresses (plus, for a repository without a website, the one local address it is serving that job from); serves repository files only from inside the cloned folder and rejects repositories that contain symbolic links; runs Chromium with its sandbox on and without the server's secrets; stops a job and its browser when its account is deleted; treats page and README text as data; stores passwords only as scrypt hashes. Details and the 20-point checklist: [docs/HARDENING.md](docs/HARDENING.md). Known gaps are listed in [docs/STATUS.md](docs/STATUS.md).
+
+**Limits of those guarantees.** These checks are application code. A hostile site is not stopped from reaching your internal network by RepoReel alone: you must also block private ranges, loopback, link-local and the cloud metadata address at the network, from the container (`docs/DEPLOY.md`, "Mandatory: egress filtering"), and start the container with the sandbox-capable security profile. RepoReel does not claim that checking an address in the application prevents DNS rebinding; the connection-checking proxy removes the second lookup for browser requests, and the firewall is the layer that holds even if that proxy is bypassed. A public deployment without them is not safe.
 
 ## More
 

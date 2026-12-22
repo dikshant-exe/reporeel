@@ -1,6 +1,6 @@
 # Third-party software and assets
 
-RepoReel's own code has **no licence file yet**: until the owner adds one, all rights are reserved by default and others may not reuse it. Choosing a licence is the owner's decision.
+RepoReel's own code has **no licence file yet**: until the owner adds one, all rights are reserved by default and others may not reuse it. Choosing a licence is the owner's decision. Nothing in this repository, including the security changes and `docker/seccomp-chromium.json`, selects a licence on the owner's behalf.
 
 | Item | Use | Licence | Included in repo? |
 |---|---|---|---|

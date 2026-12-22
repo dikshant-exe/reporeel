@@ -1,5 +1,5 @@
-import { chromium } from 'playwright';
 import { execFile } from 'node:child_process';
+import { launchBrowser } from './browser.ts';
 import { promisify } from 'node:util';
 import { writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -75,7 +75,7 @@ export async function renderStills(sb: Storyboard, dir: string, opts: StillOptio
   const endLogo = opts.logo ? `<img class="endlogo" src="file://${opts.logo}">` : '';
   const accent = sb.accent ?? '#7c5cff';
   const style: Style = sb.style ?? 'cinematic';
-  const browser = await chromium.launch();
+  const browser = await launchBrowser({ network: 'none' });
   const out = { bg: join(dir, 'bg.png'), mask: join(dir, 'mask.png'), hook: join(dir, 'hook.png'), end: join(dir, 'end.png'), overlays: [] as string[], captions: [] as string[] };
   try {
     const tab = await (await browser.newContext({ viewport: { width: L.W, height: L.H } })).newPage();

@@ -1,10 +1,9 @@
-import { execFile } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { access, mkdir, rm } from 'node:fs/promises';
+import { assertPlainTree, folderBytes, REPO_LIMITS } from './fsguard.ts';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 import { finalUrl } from './netguard.ts';
 
-const run = promisify(execFile);
 
 export interface Repo { owner: string; name: string }
 
@@ -93,8 +92,32 @@ async function liveAddress(url: string, fetcher: Fetch): Promise<string | undefi
   try { return (await finalUrl(url, fetcher as typeof fetch)).href; } catch { return undefined; }
 }
 
+/** How long a clone may take. A website repository downloads in seconds. */
+export const CLONE_SECONDS = 90;
+
+/** A function that puts a copy of a repository into `dir`. Tests replace it with a local one. */
+export type Cloner = (owner: string, name: string, dir: string) => Promise<void>;
+
+/**
+ * Downloads one shallow copy of the default branch from GitHub, and nothing else: no history, no tags, no
+ * submodules, no hooks, no other protocols. Stops early if the folder grows past the size limit or the time limit.
+ */
+export const cloneFromGitHub: Cloner = (owner, name, dir) => new Promise((resolve, reject) => {
+  const env: Record<string, string> = { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' };
+  for (const k of ['HTTPS_PROXY', 'https_proxy', 'NO_PROXY', 'no_proxy', 'SSL_CERT_FILE', 'GIT_SSL_CAINFO']) if (process.env[k]) env[k] = process.env[k]!;
+  const child = spawn('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'protocol.allow=never', '-c', 'protocol.https.allow=always',
+    'clone', '--depth', '1', '--single-branch', '--no-tags', '--no-recurse-submodules', '--quiet', `https://github.com/${owner}/${name}.git`, dir], { env, stdio: 'ignore' });
+  let why = '';
+  const stop = (reason: string) => { why ||= reason; child.kill('SIGKILL'); };
+  const timer = setTimeout(() => stop('took too long'), CLONE_SECONDS * 1000);
+  const watch = setInterval(() => { void folderBytes(dir).then((n) => { if (n > REPO_LIMITS.totalBytes) stop('is too large'); }).catch(() => {}); }, 1000);
+  const done = () => { clearTimeout(timer); clearInterval(watch); };
+  child.on('error', (e) => { done(); reject(e); });
+  child.on('close', (code) => { done(); if (why) reject(new Error(why)); else if (code === 0) resolve(); else reject(new Error(`git exited with ${code}`)); });
+});
+
 /** Finds where the project runs: its homepage, its GitHub Pages site, or a static index.html in the repo. */
-export async function resolveTarget(facts: Facts, workDir: string, fetcher: Fetch = fetch): Promise<Target> {
+export async function resolveTarget(facts: Facts, workDir: string, fetcher: Fetch = fetch, clone: Cloner = cloneFromGitHub): Promise<Target> {
   const { owner, name } = facts.repo;
   const own = new RegExp(`^https?://(www\\.)?github\\.com/${owner}/${name}/?$`, 'i');
   const home = facts.homepage && isHttp(facts.homepage) && !own.test(facts.homepage) ? await liveAddress(facts.homepage, fetcher) : undefined;
@@ -108,9 +131,19 @@ export async function resolveTarget(facts: Facts, workDir: string, fetcher: Fetc
   await rm(dir, { recursive: true, force: true });
   await mkdir(workDir, { recursive: true });
   try {
-    await run('git', ['clone', '--depth', '1', '--quiet', `https://github.com/${owner}/${name}.git`, dir], { timeout: 90_000 });
-  } catch {
-    throw new Error(`${owner}/${name} has no live site, and its files could not be downloaded to look for one.`);
+    await clone(owner, name, dir);
+  } catch (e) {
+    await rm(dir, { recursive: true, force: true });
+    const reason = e instanceof Error && /too large|took too long/.test(e.message) ? ` (the download ${e.message})` : '';
+    throw new Error(`${owner}/${name} has no live site, and its files could not be downloaded to look for one${reason}.`);
+  }
+  // Nothing from the repository is opened until it is known to be plain files inside its own folder.
+  await rm(join(dir, '.git'), { recursive: true, force: true });
+  try {
+    await assertPlainTree(dir);
+  } catch (e) {
+    await rm(dir, { recursive: true, force: true });
+    throw e;
   }
   for (const sub of ['', 'docs', 'public', 'dist', 'build']) {
     try {

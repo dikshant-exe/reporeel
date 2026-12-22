@@ -24,9 +24,11 @@ async function boot(extra: Record<string, unknown> = {}) {
   const api = (path: string, init: RequestInit & { cookie?: string } = {}) =>
     fetch(`${base}${path}`, { ...init, headers: { ...(init.cookie ? { cookie: init.cookie } : {}), ...(init.headers as Record<string, string> | undefined) } });
   const signUp = async (email: string, password = 'a-good-long-password') => {
+    // Registering signs nobody in (see the enumeration test); signing in is the second step, as the website does it.
     const r = await api('/api/register', { method: 'POST', body: JSON.stringify({ email, password }) });
-    const cookie = (r.headers.get('set-cookie') ?? '').split(';')[0]!;
-    return { r, cookie };
+    const login = await api('/api/login', { method: 'POST', body: JSON.stringify({ email, password }) });
+    const cookie = (login.headers.get('set-cookie') ?? '').split(';')[0]!;
+    return { r, login, cookie };
   };
   return { app, base, api, signUp, dataDir };
 }
@@ -54,9 +56,10 @@ test('email and password rules', () => {
 test('sign up, session cookie flags, me, sign out, and the stored data', async () => {
   const { app, api, signUp, dataDir } = await boot();
   try {
-    const { r, cookie } = await signUp('Dev@Example.com');
+    const { r, login, cookie } = await signUp('Dev@Example.com');
     assert.equal(r.status, 201);
-    const setCookie = r.headers.get('set-cookie')!;
+    assert.equal(r.headers.get('set-cookie'), null, 'registering does not sign anyone in');
+    const setCookie = login.headers.get('set-cookie')!;
     assert.match(setCookie, /HttpOnly/);
     assert.match(setCookie, /SameSite=Strict/);
     assert.deepEqual(await (await api('/api/me', { cookie })).json(), { email: 'dev@example.com', created: ((await (await api('/api/me', { cookie })).json()) as { created: number }).created });
@@ -65,7 +68,6 @@ test('sign up, session cookie flags, me, sign out, and the stored data', async (
     assert.ok(u.hash.startsWith('scrypt$') && !u.hash.includes('a-good-long-password'));
     const token = cookie.split('=')[1]!;
     assert.equal(app.db.sessionUser(token), undefined, 'the database holds only a hash of the session token, not the token');
-    assert.equal((await api('/api/register', { method: 'POST', body: JSON.stringify({ email: 'dev@example.com', password: 'a-good-long-password' }) })).status, 409);
     await api('/api/logout', { method: 'POST', cookie });
     assert.deepEqual(await (await api('/api/me', { cookie })).json(), { email: null }, 'the old cookie no longer works');
     assert.ok(dataDir);
@@ -176,7 +178,7 @@ test('metrics are off without the secret, and report real numbers with it', asyn
     await api('/api/jobs', { method: 'POST', body: JSON.stringify({ link: 'https://github.com/o/r' }) });
     const m = (await (await api('/api/metrics', { headers: { authorization: 'Bearer secret-token-123' } })).json()) as Record<string, number>;
     assert.equal(m.jobsCreated, 1);
-    assert.equal(m.schema, 3);
+    assert.equal(m.schema, 4);
     assert.ok(m.requests >= 3);
   } finally { await app.close(); }
 });
@@ -208,7 +210,7 @@ test('the database upgrades an older file step by step, and a backup is a workin
     insert into jobs (id, link, status, owner, created) values ('keepme', 'https://github.com/o/r', 'done', 'x', 1);`);
   old.close();
   const db = new Db(join(dataDir, 'old.sqlite'));
-  assert.equal(db.version(), 3);
+  assert.equal(db.version(), 4);
   assert.equal(db.get('keepme')!.link, 'https://github.com/o/r', 'old data survives the upgrade');
   assert.equal(db.get('keepme')!.user_id, '');
   db.backup(join(dataDir, 'copy.sqlite'));
@@ -217,7 +219,7 @@ test('the database upgrades an older file step by step, and a backup is a workin
   assert.equal(copy.get('keepme')!.status, 'done');
   copy.close();
   const reopened = new Db(join(dataDir, 'old.sqlite'));
-  assert.equal(reopened.version(), 3, 'opening twice does not run steps twice');
+  assert.equal(reopened.version(), 4, 'opening twice does not run steps twice');
   reopened.close();
 });
 
@@ -256,5 +258,40 @@ test('narration and silent cannot be combined, and unknown voices are refused', 
     assert.equal((await post({ voice: 'robot; rm -rf /' })).status, 400);
     assert.equal((await post({ voice: 'us-male', music: 'off' })).status, 400);
     assert.equal((await post({ voice: 'us-male' })).status, 202);
+  } finally { await app.close(); }
+});
+
+test('registering does not reveal whether an email already has an account (same status, same body, no cookie, same work)', async () => {
+  const { app, api } = await boot();
+  try {
+    const reg = (email: string, password = 'a-good-long-password') => api('/api/register', { method: 'POST', body: JSON.stringify({ email, password }) });
+    const fresh = await reg('new@example.com');
+    const again = await reg('new@example.com', 'a-different-long-password');
+    assert.equal(fresh.status, 201);
+    assert.equal(again.status, fresh.status);
+    assert.deepEqual(await again.json(), await fresh.json());
+    assert.equal(fresh.headers.get('set-cookie'), null);
+    assert.equal(again.headers.get('set-cookie'), null);
+    // The second registration did not change the password of the existing account, and did not let the caller in.
+    assert.equal((await api('/api/login', { method: 'POST', body: JSON.stringify({ email: 'new@example.com', password: 'a-different-long-password' }) })).status, 401);
+    assert.equal((await api('/api/login', { method: 'POST', body: JSON.stringify({ email: 'new@example.com', password: 'a-good-long-password' }) })).status, 200);
+    // Bad input is still reported as bad input (it says nothing about other accounts).
+    assert.equal((await reg('nonsense')).status, 400);
+    assert.equal((await reg('x@example.com', 'short')).status, 400);
+  } finally { await app.close(); }
+});
+
+test('an Origin of "null", an unparseable one, or another site is refused on purpose (403), never a server error', async () => {
+  const { app, base } = await boot();
+  try {
+    for (const origin of ['null', 'not a url', 'https://evil.example', 'file://', 'chrome-extension://abc']) {
+      const r = await fetch(`${base}/api/login`, { method: 'POST', headers: { origin }, body: JSON.stringify({ email: 'a@example.com', password: 'x' }) });
+      assert.equal(r.status, 403, `Origin ${JSON.stringify(origin)}`);
+      assert.match(((await r.json()) as { error: string }).error, /another website/);
+    }
+    const same = await fetch(`${base}/api/login`, { method: 'POST', headers: { origin: base }, body: JSON.stringify({ email: 'a@example.com', password: 'x' }) });
+    assert.equal(same.status, 401, 'the site\'s own origin still works');
+    const none = await fetch(`${base}/api/login`, { method: 'POST', body: JSON.stringify({ email: 'a@example.com', password: 'x' }) });
+    assert.equal(none.status, 401, 'no Origin header (a script or curl) is not a browser cross-site request');
   } finally { await app.close(); }
 });

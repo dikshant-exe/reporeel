@@ -1,4 +1,5 @@
-import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { type Browser, type BrowserContext, type Page } from 'playwright';
+import { launchBrowser } from './browser.ts';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isError, type Kind, type Trial } from './director.ts';
@@ -211,7 +212,7 @@ export function within<T>(ms: number, work: Promise<T>, what: string): Promise<T
 
 export async function scout(url: string, outDir: string, limit = 20, log: (line: string) => void = () => {}): Promise<Scouted> {
   await mkdir(outDir, { recursive: true });
-  const browser = await chromium.launch();
+  const browser = await launchBrowser();
   try {
     const labContext = await browser.newContext();
     await labContext.addInitScript(SHIM);
@@ -248,7 +249,7 @@ export async function scout(url: string, outDir: string, limit = 20, log: (line:
       // A fresh load each time, so one tap cannot affect the next.
       let session: Awaited<ReturnType<typeof open>> | undefined;
       // A page stuck in an endless loop cannot be closed politely, so every trial gets its own browser that can be killed.
-      const trialBrowser = await chromium.launch();
+      const trialBrowser = await launchBrowser();
       try {
         await within(TRIAL_MS, (async () => {
         session = await open(trialBrowser, url);
@@ -292,7 +293,7 @@ export async function scout(url: string, outDir: string, limit = 20, log: (line:
       }
     }
     for (const [k, follow] of (seed?.follow ?? []).entries()) {
-      const chainBrowser = await chromium.launch();
+      const chainBrowser = await launchBrowser();
       let session: Awaited<ReturnType<typeof open>> | undefined;
       try {
         await within(TRIAL_MS + 10_000, (async () => {

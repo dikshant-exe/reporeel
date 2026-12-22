@@ -1,5 +1,6 @@
 import type { BrowserContext } from 'playwright';
 import { hostIsPublic } from './netguard.ts';
+import { isAllowedLocal } from './egress.ts';
 
 /**
  * Safe exploring is enforced on the network, not by guessing what a button does:
@@ -11,8 +12,10 @@ export async function guard(context: BrowserContext, origin: string): Promise<st
     const req = route.request();
     const method = req.method();
     const host = new URL(req.url()).hostname;
-    // Nothing on a private network is reachable, whatever the page asks for. Only the page's own host is exempt.
-    if (host !== new URL(origin).hostname && !req.url().startsWith('data:') && !(await hostIsPublic(host))) {
+    // Nothing on a private network is reachable, whatever the page asks for. The one exception is an exact
+    // host:port registered for this job (the local server for a repository's own site), never a whole host or a whole loopback.
+    const inline = /^(data|blob|about):/.test(req.url());
+    if (!inline && !isAllowedLocal(req.url()) && !(await hostIsPublic(host))) {
       blocked.push(`PRIVATE ${req.url()}`);
       return route.abort();
     }

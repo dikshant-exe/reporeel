@@ -1,0 +1,34 @@
+name: CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Allow unprivileged user namespaces (Ubuntu 24.04 runners block them, and the Chromium sandbox needs them)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Install ffmpeg and a voice engine
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng tesseract-ocr
+      - run: npm run typecheck
+      - name: Tests, with the Chromium sandbox ON (no override)
+        run: npm test
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Known vulnerabilities in dependencies (high or worse fails the build)
+        run: npm audit --audit-level=high

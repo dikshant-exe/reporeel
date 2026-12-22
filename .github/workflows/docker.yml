@@ -1,0 +1,73 @@
+name: Docker image
+on:
+  push:
+    paths: [scripts/e2e-server.mjs, scripts/sandbox-check.ts, docker/**, Dockerfile, .dockerignore, package.json, package-lock.json, src/**, web/**, .github/workflows/docker.yml]
+permissions:
+  contents: read
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Allow unprivileged user namespaces (Ubuntu 24.04 runners block them, and the Chromium sandbox needs them)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: docker build -t reporeel .
+      - name: Start it with memory and process limits and check the site answers
+        run: |
+          docker run -d --name rr --memory 3g --cpus 2 --pids-limit 512 --read-only --tmpfs /tmp --tmpfs /home/pwuser/.cache \
+            --cap-drop ALL --security-opt no-new-privileges --security-opt seccomp=docker/seccomp-chromium.json \
+            -v rrdata:/data -p 8080:8080 reporeel
+          for i in $(seq 1 30); do curl -fs http://127.0.0.1:8080/api/health && break; sleep 2; done
+          curl -fs http://127.0.0.1:8080/api/health
+          curl -fs http://127.0.0.1:8080/ | grep -q "RepoReel"
+          docker exec rr sh -c 'ffmpeg -version | head -1; espeak-ng --version; id -un'
+      - name: The container is unprivileged (non-root, no capabilities, no new privileges, not privileged)
+        run: |
+          set -x
+          test "$(docker exec rr id -u)" != "0"
+          docker exec rr sh -c 'grep -E "^(CapEff|CapPrm|CapBnd|NoNewPrivs|Seccomp):" /proc/self/status'
+          test "$(docker exec rr sh -c 'grep ^CapEff: /proc/self/status | tr -d "[:space:]"')" = "CapEff:0000000000000000"
+          test "$(docker inspect -f '{{.HostConfig.Privileged}}' rr)" = "false"
+      - name: Chromium runs with its sandbox ACTIVE inside the container (from the running browser processes)
+        run: docker exec rr node --import tsx scripts/sandbox-check.ts
+      - name: The server refuses to start with the sandbox switched off
+        run: |
+          set +e
+          docker run --rm -e REPOREEL_UNSANDBOXED_DEV=1 reporeel node --import tsx src/server/main.ts
+          code=$?
+          echo "exit code $code"
+          test "$code" = "2"
+      - name: The egress firewall script really blocks the container (a control run proves each target is reachable first)
+        run: |
+          set -u
+          docker network create --subnet 172.31.250.0/24 rr-net
+          mkdir -p /tmp/hostsite && echo hostsite > /tmp/hostsite/index.html
+          (cd /tmp/hostsite && python3 -m http.server 9000 --bind 0.0.0.0 >/dev/null 2>&1 &)
+          sleep 1
+          HOSTIP="$(hostname -I | awk '{print $1}')"
+          probe() { docker run --rm --network rr-net --cap-drop ALL reporeel node -e "fetch('$1',{signal:AbortSignal.timeout(5000)}).then(r=>{console.log('REACHED',r.status)}).catch(e=>{console.log('BLOCKED',(e.cause&&e.cause.code)||e.name)})"; }
+          echo "--- before the firewall (controls: these must be reachable, or the test proves nothing)"
+          probe "http://172.31.250.1:9000/" | tee /dev/stderr | grep -q REACHED
+          probe "http://$HOSTIP:9000/" | tee /dev/stderr | grep -q REACHED
+          probe "https://api.github.com/" | tee /dev/stderr | grep -q REACHED
+          sudo sh docker/egress-firewall.sh 172.31.250.0/24
+          echo "--- after the firewall"
+          for target in "http://172.31.250.1:9000/" "http://$HOSTIP:9000/" "http://169.254.169.254/" "http://10.255.255.1/" "http://192.168.0.1/" "http://100.64.0.1/"; do
+            echo "$target -> $(probe "$target")"
+            probe "$target" | grep -q BLOCKED
+          done
+          echo "--- public sites still work"
+          probe "https://api.github.com/" | tee /dev/stderr | grep -q REACHED
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Make a real video through the container (read-only disk, memory and process limits)
+        env:
+          E2E_BASE: http://127.0.0.1:8080
+        run: |
+          sudo apt-get install -y ffmpeg
+          node scripts/e2e-server.mjs https://todomvc.com/examples/vue/dist/
+      - name: Container logs
+        if: always()
+        run: docker logs rr

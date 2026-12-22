@@ -1,0 +1,52 @@
+name: Make a reel
+on:
+  workflow_dispatch:
+    inputs:
+      link:
+        description: GitHub repo link (https://github.com/owner/repo) or a live site link
+        required: true
+  push:
+    paths: [reel-request.txt]
+permissions:
+  contents: read
+jobs:
+  reel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: sudo apt-get install -y ffmpeg espeak-ng
+      - name: Work out the link
+        id: link
+        env:
+          INPUT: ${{ inputs.link }}
+        run: |
+          if [ -n "$INPUT" ]; then echo "link=$INPUT" >> "$GITHUB_OUTPUT"; else echo "link=$(head -n 1 reel-request.txt | tr -d '\r')" >> "$GITHUB_OUTPUT"; fi
+      - name: Make the reel
+        env:
+          LINK: ${{ steps.link.outputs.link }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p out
+          npm run reel -- "$LINK" --out out/reel 2>&1 | tee out/summary.txt
+          test "${PIPESTATUS[0]}" -eq 0
+      - name: Summary
+        if: always()
+        run: |
+          { echo '### RepoReel'; echo '```'; cat out/summary.txt 2>/dev/null; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reel
+          path: |
+            out/reel/reel.mp4
+            out/reel/thumbnail.png
+            out/reel/caption.txt
+            out/reel/storyboard.json
+            out/reel/story.txt
+            out/reel/scout/*.png

@@ -1,0 +1,6 @@
+# Sites for the picking test. One link per line.
+https://todomvc.com/examples/react/dist/
+https://excalidraw.com/
+https://squoosh.app/
+https://monkeytype.com/
+https://jakearchibald.github.io/svgomg/

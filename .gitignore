@@ -1,0 +1,11 @@
+node_modules/
+out/
+.env
+.env.*
+*.pem
+*.key
+data/
+*.sqlite
+*.sqlite-*
+backups/
+*.whl

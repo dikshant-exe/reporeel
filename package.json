@@ -1,0 +1,26 @@
+{
+  "name": "reporeel",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "tsx src/server/main.ts",
+    "reel": "tsx src/cli.ts reel",
+    "pick": "tsx src/cli.ts",
+    "render": "tsx src/cli.ts render",
+    "demo": "tsx src/cli.ts render examples/tasks.storyboard.json --serve examples/tasks --out out/demo",
+    "test": "tsx --test test/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "backup": "tsx src/server/backup.ts",
+    "audit": "npm audit --audit-level=high"
+  },
+  "dependencies": {
+    "playwright": "1.63.0",
+    "tsx": "^4"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "typescript": "^6"
+  }
+}

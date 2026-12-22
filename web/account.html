@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Account: RepoReel</title><meta name="description" content="Sign in, create an account, and manage your videos and settings.">
+<meta property="og:title" content="Account: RepoReel"><meta property="og:description" content="Sign in, create an account, and manage your videos and settings."><meta property="og:type" content="website">
+<link rel="stylesheet" href="/app.css"></head><body>
+<div class="wrap"><header class="top" id="top"></header>
+<main>
+<section class="prose"><h1>Account</h1>
+<div id="out" hidden><p>Signed in as <strong id="who"></strong>.</p>
+<div class="row"><button class="ghost" id="logout">Sign out</button></div>
+<h2>Defaults</h2><p class="hint">Saved in this browser and pre-selected on the home page.</p>
+<div class="opts"><label>Look<select id="dstyle"><option value="">Cinematic</option><option value="clean">Clean light</option><option value="minimal">Minimal black</option></select></label>
+<label>Music<select id="dmusic"><option value="">Calm</option><option value="upbeat">Upbeat</option><option value="off">No music</option></select></label>
+<label>Voice<select id="dvoice"><option value="">No narration</option><option value="us-female">English (US), female</option><option value="us-male">English (US), male</option><option value="uk-female">English (UK), female</option><option value="uk-male">English (UK), male</option></select></label></div>
+<h2>Delete my account</h2><p class="hint">Removes your account, your sign-in sessions and all your videos. This cannot be undone.</p>
+<form id="del" class="row"><input type="password" id="delpw" placeholder="Your password" autocomplete="current-password" required style="padding:12px;border-radius:10px;border:1.5px solid var(--line);background:var(--panel);color:var(--text);font-size:16px"><button class="ghost" type="submit">Delete account</button></form>
+<p class="err" id="derr" role="alert"></p></div>
+<div id="in" hidden><div class="grid">
+<form class="card" id="login"><h3>Sign in</h3><p><label>Email<br><input id="le" type="email" autocomplete="email" required maxlength="254"></label></p><p><label>Password<br><input id="lp" type="password" autocomplete="current-password" required maxlength="200"></label></p><button class="cta" type="submit">Sign in</button><p class="err" id="lerr" role="alert"></p></form>
+<form class="card" id="reg"><h3>Create an account</h3><p><label>Email<br><input id="re" type="email" autocomplete="email" required maxlength="254"></label></p><p><label>Password (10 or more characters)<br><input id="rp" type="password" autocomplete="new-password" required minlength="10" maxlength="200"></label></p><button class="cta" type="submit">Create account</button><p class="err" id="rerr" role="alert"></p></form></div>
+<p class="hint">An account keeps your videos in one list on any device and raises your hourly limit. There is no email verification or password reset yet, so keep your password safe. Without an account everything still works.</p></div></section></main>
+<footer id="foot"></footer></div>
+<script src="/chrome.js"></script><script src="/account.js"></script></body></html>

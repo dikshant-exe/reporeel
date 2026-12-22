@@ -1,0 +1,37 @@
+name: Picking test
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: One link to try. Leave empty to use sites.txt.
+        required: false
+  push:
+    paths: [sites.txt, src/**, .github/workflows/pick.yml]
+permissions:
+  contents: read
+jobs:
+  pick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Allow unprivileged user namespaces (Ubuntu 24.04 runners block them, and the Chromium sandbox needs them)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: npm install
+      - run: npx playwright install --with-deps chromium
+      - name: Pick moments
+        env:
+          URL: ${{ inputs.url }}
+        run: |
+          if [ -n "$URL" ]; then npm run pick -- "$URL"; else npm run pick; fi
+      - name: Summary
+        if: always()
+        run: cat out/*/report.md 2>/dev/null | grep -v '^<img' >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: picks
+          path: out/

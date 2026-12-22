@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Docs: RepoReel</title><meta name="description" content="How RepoReel works, what it will and will not do, and how to run it yourself.">
+<meta property="og:title" content="Docs: RepoReel"><meta property="og:description" content="How RepoReel works, what it will and will not do, and how to run it yourself."><meta property="og:type" content="website">
+<link rel="stylesheet" href="/app.css"></head><body>
+<div class="wrap"><header class="top" id="top"></header>
+<main><article class="prose"><h1>Docs</h1>
+<h2>What goes in</h2><p>A GitHub repository link (<code>https://github.com/owner/repo</code>) or a live website link. For a repository, RepoReel looks for the website set on the repo, then its GitHub Pages site, then a static <code>index.html</code> in the files.</p>
+<h2>What comes out</h2><p>An MP4 (vertical 1080x1920 by default; square or wide and a 720 size are options), a thumbnail, a caption, the storyboard JSON and a short log of what it found. Files are deleted after 24 hours.</p>
+<h2>What it will never do</h2><ul><li>Log in, buy, send, delete, publish or submit a form.</li><li>Open private or local network addresses.</li><li>Follow instructions found in a page or README. That text is treated as data.</li><li>Run a repository's build scripts.</li></ul>
+<h2>Why a video can be refused</h2><p>If fewer than two real actions are found that clearly change the screen, RepoReel stops and says so. Padding a video with filler would misrepresent the product.</p>
+<h2>Limits</h2><p>Phone-size 9:16 only, about 15 to 20 seconds, no narration yet, built-in music only. Rate limits: 5 videos an hour without an account, 15 with one. There is no email verification or password reset yet.</p>
+<h2>Run it yourself</h2><pre>git clone https://github.com/dikshant-exe/reporeel
+cd reporeel &amp;&amp; npm install
+npx playwright install --with-deps chromium
+sudo apt install ffmpeg
+npm run start          # the website, on http://127.0.0.1:8080
+npm run reel -- https://github.com/owner/repo   # or from the terminal</pre>
+<p>Settings: <code>PORT</code>, <code>HOST</code>, <code>DATA_DIR</code>, <code>RATE_PER_HOUR</code>, <code>MAX_WAITING</code>, <code>RETENTION_HOURS</code>, <code>TRUST_PROXY=1</code> (behind a reverse proxy), <code>GITHUB_TOKEN</code> (optional, raises GitHub rate limits).</p></article></main>
+<footer id="foot"></footer></div>
+<script src="/chrome.js"></script></body></html>

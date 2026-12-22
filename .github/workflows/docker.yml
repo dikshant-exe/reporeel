@@ -10,6 +10,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+      - name: Allow unprivileged user namespaces (Ubuntu 24.04 runners block them, and the Chromium sandbox needs them)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: docker build -t reporeel .
       - name: Start it with memory and process limits and check the site answers
         run: |

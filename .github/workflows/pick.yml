@@ -18,6 +18,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Allow unprivileged user namespaces (Ubuntu 24.04 runners block them, and the Chromium sandbox needs them)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: npm install
       - run: npx playwright install --with-deps chromium
       - name: Pick moments

@@ -13,14 +13,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Allow unprivileged user namespaces (Ubuntu 24.04 runners block them, and the Chromium sandbox needs them)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - name: Install ffmpeg and a voice engine
         run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng tesseract-ocr
       - run: npm run typecheck
-      - name: Tests (the Chromium sandbox is verified in the Docker workflow, where the container is configured for it; GitHub's shared runners restrict unprivileged user namespaces)
-        env:
-          REPOREEL_UNSANDBOXED_DEV: '1'
+      - name: Tests, with the Chromium sandbox ON (no override)
         run: npm test
   audit:
     runs-on: ubuntu-latest
